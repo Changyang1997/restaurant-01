@@ -1,8 +1,10 @@
-const CACHE_NAME = 'restaurant-pwa-v1';
+const CACHE_NAME = 'restaurant-pwa-v2';
+const MANIFEST_CACHE = 'restaurant-manifest-v1';
 const CORE_ASSETS = [
   './',
-  './Index.html',
-  './manifest.json'
+  './index.html',
+  './manifest.json',
+  './icon.svg'
 ];
 
 self.addEventListener('install', (event) => {
@@ -18,7 +20,11 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(
+        keys
+          .filter((k) => k !== CACHE_NAME && k !== MANIFEST_CACHE)
+          .map((k) => caches.delete(k))
+      )
     ).then(() => self.clients.claim())
   );
 });
@@ -33,6 +39,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Serve dynamic Google-Sheet-synced manifest.json if saved in MANIFEST_CACHE
+  if (url.pathname.endsWith('/manifest.json')) {
+    const manifestKey = new URL('./manifest.json', self.location.href).href;
+    event.respondWith(
+      caches.open(MANIFEST_CACHE).then((mCache) =>
+        mCache.match(manifestKey).then((dynamicRes) => {
+          if (dynamicRes) return dynamicRes;
+          return fetch(req).catch(() => caches.match(manifestKey));
+        })
+      )
+    );
+    return;
+  }
+
   // Network-first for HTML pages, cache-first for static assets/images
   if (req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html')) {
     event.respondWith(
@@ -44,7 +64,7 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(req).then((cached) => cached || caches.match('./Index.html')))
+        .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
     );
     return;
   }

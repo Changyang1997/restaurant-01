@@ -164,8 +164,8 @@ function doGet(e) {
       Logger.log('doGet auto-init error: ' + err.toString());
     }
 
-    // ຮອງຮັບທັງຊື່ໄຟລ໌ "index" (ຕົວນ້ອຍ) ແລະ "Index" (ຕົວໃຫຍ່) ໃນ Apps Script
-    var htmlFileNames = ['index', 'Index'];
+    // ຮອງຮັບທັງຊື່ໄຟລ໌ "Index" (ຕົວໃຫຍ່) ແລະ "index" (ຕົວນ້ອຍ) ໃນ Apps Script
+    var htmlFileNames = ['Index', 'index'];
     for (var i = 0; i < htmlFileNames.length; i++) {
       try {
         return HtmlService.createHtmlOutputFromFile(htmlFileNames[i])
@@ -1191,7 +1191,8 @@ function saveAppSettings(payload) {
       'onepayAccountName',
       'themePreset',
       'themeAccentColor',
-      'themeBgColor'
+      'themeBgColor',
+      'pwaAppUrl'
     ];
     var existing = readAppSettings(sheet);
 
