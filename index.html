@@ -7,8 +7,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="ຮ້ານມື້ອື່ນກິນຟຣີ" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <link id="faviconLink" rel="icon" type="image/png" href="https://lh3.googleusercontent.com/d/1n-30rgo4P6rXdO7BchkntA3rUmV2kHsB" />
-  <link id="appleTouchIconLink" rel="apple-touch-icon" href="https://lh3.googleusercontent.com/d/1n-30rgo4P6rXdO7BchkntA3rUmV2kHsB" />
+  <link id="faviconLink" rel="icon" type="image/png" href="./icon.png" />
+  <link id="appleTouchIconLink" rel="apple-touch-icon" href="./icon.png" />
   <link id="pwaManifestLink" rel="manifest" href="./manifest.json" />
   <title>ຮ້ານມື້ອື່ນກິນຟຣີ • Authentic Lao Fine Dining</title>
 
@@ -189,7 +189,7 @@
     <div class="glass-dark border border-gold-500/45 rounded-2xl px-3.5 py-2.5 shadow-2xl shadow-black/70 flex items-center justify-between gap-2.5 toast-animate">
       <div class="flex items-center gap-2.5 min-w-0">
         <div class="w-9 h-9 rounded-xl bg-obsidian-800 border border-gold-500/40 overflow-hidden shrink-0 flex items-center justify-center">
-          <img id="pwaTopBannerLogoImg" src="https://lh3.googleusercontent.com/d/1n-30rgo4P6rXdO7BchkntA3rUmV2kHsB" alt="Logo" referrerpolicy="no-referrer" class="w-full h-full object-cover" onerror="handlePwaTopBannerLogoError()" />
+          <img id="pwaTopBannerLogoImg" src="./icon.png" alt="Logo" referrerpolicy="no-referrer" class="w-full h-full object-cover" onerror="handlePwaTopBannerLogoError()" />
           <span id="pwaTopBannerDefaultIcon" class="hidden text-lg leading-none">📲</span>
         </div>
         <div class="min-w-0">
@@ -1094,7 +1094,7 @@
       <div class="px-5 py-4 border-b border-stone-800 flex items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
           <div class="w-11 h-11 rounded-xl bg-obsidian-800 border border-gold-500/40 overflow-hidden shrink-0 flex items-center justify-center">
-            <img id="pwaInstallLogoImg" src="https://lh3.googleusercontent.com/d/1n-30rgo4P6rXdO7BchkntA3rUmV2kHsB" alt="App Logo" referrerpolicy="no-referrer" class="w-full h-full object-cover" onerror="handlePwaModalLogoError()" />
+            <img id="pwaInstallLogoImg" src="./icon.png" alt="App Logo" referrerpolicy="no-referrer" class="w-full h-full object-cover" onerror="handlePwaModalLogoError()" />
             <span id="pwaInstallDefaultIcon" class="hidden text-xl">📲</span>
           </div>
           <div class="min-w-0">
@@ -2949,13 +2949,45 @@
       if (icon) icon.classList.remove('hidden');
     }
 
+    function isGoogleAppsScriptHost() {
+      const host = (window.location && window.location.hostname) ? window.location.hostname : '';
+      return isGasEnvironment() ||
+        host.indexOf('googleusercontent.com') !== -1 ||
+        host.indexOf('script.google.com') !== -1;
+    }
+
+    const PWA_ICON_URL = './icon.png';
+    const PWA_BANNER_DURATION_MS = 10000;
+    let pwaTopBannerTimer = null;
+
+    function getResolvedPwaIconUrl() {
+      if (isGoogleAppsScriptHost()) return DEFAULT_LOGO_URL;
+      try {
+        return new URL(PWA_ICON_URL, window.location.href).href;
+      } catch (e) {
+        return PWA_ICON_URL;
+      }
+    }
+
     function showTopPwaBanner() {
-      if (isStandaloneApp()) return;
+      if (isStandaloneApp() || isGoogleAppsScriptHost()) {
+        dismissTopPwaBanner();
+        return;
+      }
       const banner = document.getElementById('pwaTopBanner');
-      if (banner) banner.classList.remove('hidden');
+      if (!banner) return;
+      banner.classList.remove('hidden');
+      if (pwaTopBannerTimer) clearTimeout(pwaTopBannerTimer);
+      pwaTopBannerTimer = setTimeout(() => {
+        dismissTopPwaBanner();
+      }, PWA_BANNER_DURATION_MS);
     }
 
     function dismissTopPwaBanner() {
+      if (pwaTopBannerTimer) {
+        clearTimeout(pwaTopBannerTimer);
+        pwaTopBannerTimer = null;
+      }
       const banner = document.getElementById('pwaTopBanner');
       if (banner) banner.classList.add('hidden');
     }
@@ -2972,23 +3004,22 @@
     function canUseServiceWorkerHost() {
       const host = window.location.hostname || '';
       return 'serviceWorker' in navigator &&
-        (window.location.protocol === 'https:' || host === 'localhost' || host === '127.0.0.1') &&
-        host.indexOf('googleusercontent.com') === -1 &&
-        host.indexOf('script.google.com') === -1;
+        !isGoogleAppsScriptHost() &&
+        (window.location.protocol === 'https:' || host === 'localhost' || host === '127.0.0.1');
     }
 
     function updatePwaMetadata() {
       const name = settings.restaurantName || DEFAULT_SETTINGS.restaurantName;
-      const logo = String(settings.logoUrl || DEFAULT_LOGO_URL).trim() || DEFAULT_LOGO_URL;
+      const pwaIcon = getResolvedPwaIconUrl();
       const bg = normalizeHexColor(settings.themeBgColor, DEFAULT_SETTINGS.themeBgColor);
 
       document.title = `${name} • ລະບົບສັ່ງອາຫານ`;
       const appleTitleMeta = document.querySelector('meta[name="apple-mobile-web-app-title"]');
       if (appleTitleMeta) appleTitleMeta.setAttribute('content', name);
       const favicon = document.getElementById('faviconLink');
-      if (favicon) favicon.href = logo;
+      if (favicon) favicon.href = pwaIcon;
       const appleIcon = document.getElementById('appleTouchIconLink');
-      if (appleIcon) appleIcon.href = logo;
+      if (appleIcon) appleIcon.href = pwaIcon;
 
       // Sync PWA install modal icon & store name
       const appNameEl = document.getElementById('pwaInstallAppName');
@@ -2996,7 +3027,7 @@
       const modalLogoEl = document.getElementById('pwaInstallLogoImg');
       const modalDefaultIcon = document.getElementById('pwaInstallDefaultIcon');
       if (modalLogoEl) {
-        modalLogoEl.src = logo;
+        modalLogoEl.src = pwaIcon;
         modalLogoEl.classList.remove('hidden');
       }
       if (modalDefaultIcon) modalDefaultIcon.classList.add('hidden');
@@ -3007,7 +3038,7 @@
       const topLogoEl = document.getElementById('pwaTopBannerLogoImg');
       const topDefaultIcon = document.getElementById('pwaTopBannerDefaultIcon');
       if (topLogoEl && topDefaultIcon) {
-        topLogoEl.src = logo;
+        topLogoEl.src = pwaIcon;
         topLogoEl.classList.remove('hidden');
         topDefaultIcon.classList.add('hidden');
       }
@@ -3015,9 +3046,9 @@
       if (window.location.protocol === 'file:') return;
 
       try {
-        const iconType = detectIconMimeType(logo);
-        const icon192 = { src: logo, sizes: '192x192', purpose: 'any' };
-        const icon512 = { src: logo, sizes: '512x512', purpose: 'any' };
+        const iconType = detectIconMimeType(pwaIcon);
+        const icon192 = { src: pwaIcon, sizes: '192x192', purpose: 'any' };
+        const icon512 = { src: pwaIcon, sizes: '512x512', purpose: 'any' };
         if (iconType) {
           icon192.type = iconType;
           icon512.type = iconType;
@@ -3155,7 +3186,7 @@
       const nativeBtn = document.getElementById('pwaNativeInstallBtn');
       if (nativeBtn) nativeBtn.classList.toggle('hidden', !deferredInstallPrompt);
 
-      const isGas = isGasEnvironment() || window.location.hostname.indexOf('googleusercontent.com') !== -1;
+      const isGas = isGoogleAppsScriptHost();
       const ghBtn = document.getElementById('pwaOpenGithubBtn');
       const pwaUrl = String(settings.pwaAppUrl || '').trim();
       if (ghBtn) {
@@ -3210,8 +3241,8 @@
         img.src = logo;
       }
       if ('caches' in window) {
-        caches.open('restaurant-pwa-v1').then(cache => {
-          cache.addAll(['./', './Index.html', './manifest.json'].filter(Boolean)).catch(() => {});
+        caches.open('restaurant-pwa-v2').then(cache => {
+          cache.addAll(['./', './index.html', './manifest.json', './icon.png', './icon.svg'].filter(Boolean)).catch(() => {});
         }).catch(() => {});
       }
       updateOnlineStatusUI();

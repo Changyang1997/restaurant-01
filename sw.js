@@ -4,6 +4,7 @@ const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
+  './icon.png',
   './icon.svg'
 ];
 
