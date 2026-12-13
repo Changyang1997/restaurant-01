@@ -1,0 +1,2055 @@
+/**
+ * ============================================================================
+ * ລະບົບຫຼັງບ້ານຮ້ານອາຫານລາວພຣີມຽມ (Google Apps Script - Code.gs)
+ * ----------------------------------------------------------------------------
+ * ຄວາມສາມາດ (Auto Sheet Tab Creation + Embedded Web App Support):
+ * 1. ສ້າງ 4 Sheet Tabs ແບບອັດຕະໂນມັດທັນທີທີ່ເປີດ Google Sheet, ເປີດ Web App ຫຼື ມີອໍເດີ້:
+ *    - "Dashboard"     : ໜ້າສະຫຼຸບຍອດຂາຍ, ຈຳນວນອໍເດີ້ ແລະ ສະຖານະໂຕະແບບ Real-time
+ *    - "Orders"        : ສະຫຼຸບອໍເດີ້ແຕ່ລະບິນ ພ້ອມ Dropdown ປ່ຽນສະຖານະອໍເດີ້
+ *    - "Order_Details" : ລາຍລະອຽດແຍກແຕ່ລະຈານ (ເບິ່ງເມນູຂາຍດີໄດ້ງ່າຍ)
+ *    - "Tables_20"     : ຕາຕະລາງຈັດການ 20 ໂຕະ ອັບເດດສະຖານະ ແລະ ຍອດສັ່ງອັດຕະໂນມັດ
+ * 2. ຮອງຮັບການເອົາໄຟລ໌ index.html / Index.html ມາໄວ້ໃນ Google Apps Script ໂດຍກົງ
+ * 3. ໃຊ້ LockService ປ້ອງກັນຂໍ້ມູນຊ້ອນກັນ ເມື່ອຫຼາຍໂຕະກົດສັ່ງອາຫານພ້ອມກັນ
+ * ============================================================================
+ */
+
+var CONFIG = {
+  // ເຊື່ອມຕໍ່ໂດຍກົງກັບ Google Sheet ຂອງທ່ານ
+  SPREADSHEET_ID: '11cF0Bld7li3URAI27-ndeEtBT0VYXzYzoaQcOrboEbM',
+  WEB_APP_URL: 'https://script.google.com/macros/s/AKfycbx28-C868ZwDZaNizq4cNFgesiMKcnF04WMu6e-ebxl-bzmgyAyT4zZOqwV6Buxcg0J/exec',
+  AUTO_SPREADSHEET_NAME: 'ຮ້ານມື້ອື່ນກິນຟຣີ - ລະບົບຈັດການອໍເດີ້ຮ້ານອາຫານ',
+  DASHBOARD_SHEET_NAME: 'Dashboard',
+  ORDERS_SHEET_NAME: 'Orders',
+  DETAILS_SHEET_NAME: 'Order_Details',
+  TABLES_SHEET_NAME: 'Tables_20',
+  MENU_SHEET_NAME: 'Menu',
+  PAYMENTS_SHEET_NAME: 'Payments',
+  SETTINGS_SHEET_NAME: 'Settings',
+  TIMEZONE: 'Asia/Vientiane',
+  APP_TITLE: 'ຮ້ານມື້ອື່ນກິນຟຣີ • ລະບົບສັ່ງອາຫານ'
+};
+
+// ສະຖານະອໍເດີ້ (ໃຊ້ຮ່ວມກັນທັງ backend ແລະ dropdown)
+var ORDER_STATUS = {
+  PENDING: 'ລໍຖ້າເຮັດອາຫານ (Pending)',
+  COOKING: 'ກຳລັງປຸງແຕ່ງ (Cooking)',
+  SERVED: 'ເສີບແລ້ວ (Served)',
+  PAID: 'ຊຳລະເງິນແລ້ວ (Paid)',
+  CANCELLED: 'ຍົກເລີກ (Cancelled)'
+};
+var ORDER_STATUS_LIST = [
+  ORDER_STATUS.PENDING,
+  ORDER_STATUS.COOKING,
+  ORDER_STATUS.SERVED,
+  ORDER_STATUS.PAID,
+  ORDER_STATUS.CANCELLED
+];
+
+// ສະຖານະໂຕະ
+var TABLE_STATUS = {
+  AVAILABLE: 'ວ່າງ (Available)',
+  OCCUPIED: 'ກຳລັງໃຊ້ບໍລິການ (Occupied)',
+  RESERVED: 'ຈອງແລ້ວ (Reserved)'
+};
+var TABLE_STATUS_LIST = [
+  TABLE_STATUS.AVAILABLE,
+  TABLE_STATUS.OCCUPIED,
+  TABLE_STATUS.RESERVED
+];
+
+// ຫົວຕາຕະລາງ Orders (10 ຄໍລຳ)
+var ORDER_HEADERS = [
+  'ລະຫັດອໍເດີ້ (Order ID)',
+  'ວັນທີ-ເວລາ (Laos Time)',
+  'ເລກໂຕະ (Table)',
+  'ຊື່ລູກຄ້າ (Customer)',
+  'ລາຍການອາຫານ (Items)',
+  'ຈຳນວນລວມ (Qty)',
+  'ຍອດເງິນລວມ (LAK)',
+  'ໝາຍເຫດ (Notes)',
+  'ຊ່ອງທາງ (Channel)',
+  'ສະຖານະ (Status)'
+];
+
+// ຫົວຕາຕະລາງ Tables_20 (10 ຄໍລຳ)
+var TABLE_HEADERS = [
+  'ລະຫັດໂຕະ',
+  'ຊື່ໂຕະ',
+  'ຈຳນວນບ່ອນນັ່ງ',
+  'ສະຖານະປະຈຸບັນ',
+  'ລະຫັດອໍເດີ້ລ່າສຸດ',
+  'ເວລາສັ່ງລ່າສຸດ',
+  'ຍອດສັ່ງສະສົມຂອງໂຕະ (LAK)',
+  'ເວລາເປີດໂຕະ',
+  'ເວລາປິດໂຕະ',
+  'ຍອດບິນປັດຈຸບັນ (LAK)'
+];
+
+// ຫົວຕາຕະລາງ Menu (10 ຄໍລຳຫຼັກ + 3 ຄໍລຳສະຕັອກ)
+var MENU_HEADERS = [
+  'ລະຫັດ',
+  'ຊື່ເມນູ (Lao)',
+  'ຊື່ອັງກິດ (EN)',
+  'ໝວດ (larb/tam/grill/soup/rice/dessert/drink)',
+  'ລາຄາ (LAK)',
+  'ຄຳອະທິບາຍ',
+  'ຮູບ (URL)',
+  'ແນະນຳ',
+  'ເຜັດໄດ້',
+  'ສະຖານະ (ຂາຍຢູ່ / ປິດຂາຍ / ໝົດ)',
+  'ສະຕັອກຄົງເຫຼືອ',
+  'ແຈ້ງເຕືອນເມື່ອເຫຼືອ',
+  'ຕັດສະຕັອກອັດຕະໂນມັດ (TRUE/FALSE)'
+];
+
+// ວິທີຊຳລະເງິນ
+var PAYMENT_METHODS = [
+  'ເງິນສົດ (Cash)',
+  'OnePay QR'
+];
+
+// ຫົວຕາຕະລາງ Payments (12 ຄໍລຳ)
+var PAYMENT_HEADERS = [
+  'ລະຫັດບິນ (Bill ID)',
+  'ວັນທີ-ເວລາ (Paid At)',
+  'ໂຕະ (Tables)',
+  'ລະຫັດອໍເດີ້ (Order IDs)',
+  'ຍອດກ່ອນຫຼຸດ (Subtotal)',
+  'ສ່ວນຫຼຸດ (Discount)',
+  'ຄ່າບໍລິການ (Service)',
+  'VAT',
+  'ຍອດສຸດທິ (Grand Total)',
+  'ວິທີຊຳລະ (Method)',
+  'ຜູ້ຮັບເງິນ (Cashier)',
+  'ໝາຍເຫດ (Note)'
+];
+
+/**
+ * ທຣິກເກີອັດຕະໂນມັດ: ເຮັດວຽກທັນທີເມື່ອເປີດໄຟລ໌ Google Sheet
+ * ຈະສ້າງເມນູພິເສດດ້ານເທິງ ແລະ ກວດສອບສ້າງທຸກ Sheet Tab ແບບ Auto
+ */
+function onOpen(e) {
+  try {
+    var ui = SpreadsheetApp.getUi();
+    ui.createMenu('🍽️ ຮ້ານມື້ອື່ນກິນຟຣີ')
+      .addItem('✨ ສ້າງ / ກວດສອບທຸກ Sheet Tab (Auto)', 'setupSheets')
+      .addItem('🧪 ທົດສອບບັນທຶກອໍເດີ້ຕົວຢ່າງ', 'testSampleOrder')
+      .addToUi();
+  } catch (err) {
+    // ຂ້າມໄປຖ້າບໍ່ໄດ້ເປີດຜ່ານ UI ຂອງ Google Sheet
+  }
+
+  // ສ້າງທຸກ Sheet Tab ອັດຕະໂນມັດເມື່ອເປີດ Sheet
+  try {
+    if (!e || e.authMode !== ScriptApp.AuthMode.NONE) {
+      initializeSheetsIfNeeded();
+    }
+  } catch (err) {
+    Logger.log('onOpen auto-init notice: ' + err.toString());
+  }
+}
+
+/**
+ * ຟັງຊັນເປີດໜ້າເວັບ ຫຼື ກວດສອບສະຖານະ API (GET Request)
+ * ພ້ອມສັ່ງສ້າງທຸກ Sheet Tab ແບບ Auto ທັນທີທີ່ມີການເຂົ້າເຖິງ Web App
+ */
+function doGet(e) {
+  var mode = (e && e.parameter && e.parameter.mode) ? e.parameter.mode : '';
+
+  // ---------- ໜ້າເວັບ ----------
+  if (mode !== 'api') {
+    try {
+      initializeSheetsIfNeeded();
+    } catch (err) {
+      Logger.log('doGet auto-init error: ' + err.toString());
+    }
+
+    // ຮອງຮັບທັງຊື່ໄຟລ໌ "index" (ຕົວນ້ອຍ) ແລະ "Index" (ຕົວໃຫຍ່) ໃນ Apps Script
+    var htmlFileNames = ['index', 'Index'];
+    for (var i = 0; i < htmlFileNames.length; i++) {
+      try {
+        return HtmlService.createHtmlOutputFromFile(htmlFileNames[i])
+          .setTitle(CONFIG.APP_TITLE)
+          .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+          .addMetaTag('viewport', 'width=device-width, initial-scale=1.0, viewport-fit=cover');
+      } catch (err) {
+        // ລອງຊື່ໄຟລ໌ຕໍ່ໄປ
+      }
+    }
+  }
+
+  // ---------- API (JSON / JSONP) ----------
+  var action = (e && e.parameter && e.parameter.action) ? e.parameter.action : '';
+  var payload;
+
+  try {
+    if (action === 'bootstrap') {
+      payload = getAppBootstrapData(e.parameter.orderIds || '');
+    } else if (action === 'kitchen') {
+      payload = getKitchenData();
+    } else if (action === 'menu') {
+      payload = getMenuFromSheet();
+    } else if (action === 'tableBill') {
+      payload = getTableBill(e.parameter.tables || e.parameter.tableName || '');
+    } else if (action === 'stock') {
+      payload = getStockAlerts();
+    } else if (action === 'report') {
+      payload = getReportData(e.parameter.period);
+    } else if (action === 'orderStatus') {
+      payload = getOrderStatuses(e.parameter.orderIds || e.parameter.orderId || '');
+    } else if (action === 'manifest') {
+      var manifestSheets = initializeSheetsIfNeeded();
+      var appSettings = readAppSettings(manifestSheets.settingsSheet);
+      var appName = appSettings.restaurantName || 'ຮ້ານມື້ອື່ນກິນຟຣີ';
+      var appLogo = appSettings.logoUrl || 'https://lh3.googleusercontent.com/d/1n-30rgo4P6rXdO7BchkntA3rUmV2kHsB';
+      var bgColor = appSettings.themeBgColor || '#0b0a09';
+      var manifestPayload = {
+        name: appName,
+        short_name: appName.slice(0, 20),
+        start_url: getWebAppUrl() || './',
+        display: 'standalone',
+        background_color: bgColor,
+        theme_color: bgColor,
+        icons: [
+          { src: appLogo, sizes: '192x192', purpose: 'any maskable' },
+          { src: appLogo, sizes: '512x512', purpose: 'any maskable' }
+        ]
+      };
+      return createJsonResponse(manifestPayload);
+    } else {
+      var sheetInfo = initializeSheetsIfNeeded();
+      payload = {
+        status: 'ok',
+        message: 'ຮ້ານມື້ອື່ນກິນຟຣີ Order API is Active!',
+        timezone: CONFIG.TIMEZONE,
+        spreadsheetUrl: sheetInfo.spreadsheet.getUrl(),
+        tabsReady: [
+          CONFIG.DASHBOARD_SHEET_NAME,
+          CONFIG.ORDERS_SHEET_NAME,
+          CONFIG.DETAILS_SHEET_NAME,
+          CONFIG.TABLES_SHEET_NAME,
+          CONFIG.MENU_SHEET_NAME,
+          CONFIG.PAYMENTS_SHEET_NAME
+        ]
+      };
+    }
+  } catch (err) {
+    payload = { status: 'error', message: err.toString() };
+  }
+
+  // JSONP ສຳລັບໜ້າເວັບທີ່ host ຢູ່ domain ອື່ນ (ເພື່ອອ່ານຂໍ້ມູນຂ້າມ origin)
+  var callback = (e && e.parameter && e.parameter.callback) ? String(e.parameter.callback) : '';
+  if (callback) {
+    var safeCallback = callback.replace(/[^A-Za-z0-9_$.]/g, '');
+    return ContentService
+      .createTextOutput(safeCallback + '(' + JSON.stringify(payload) + ');')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+
+  return createJsonResponse(payload);
+}
+
+/**
+ * ຟັງຊັນຮັບຂໍ້ມູນອໍເດີ້ຈາກໜ້າເວັບພາຍນອກຜ່ານ fetch() (POST Request)
+ */
+function doPost(e) {
+  try {
+    var rawData = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+    var data = JSON.parse(rawData);
+    var action = data.action || 'saveOrder';
+    var result;
+
+    if (action === 'updateStatus') {
+      result = updateOrderStatus(data.orderId, data.status);
+    } else if (action === 'payBill') {
+      result = payTableBill(data);
+    } else if (action === 'closeTable') {
+      result = closeTableBill(data.tableName, data.markPaid !== false);
+    } else if (action === 'seedMenu') {
+      result = seedMenuSheet(data.items);
+    } else if (action === 'saveSettings') {
+      result = saveAppSettings(data);
+    } else if (action === 'saveTables') {
+      result = saveTablesConfig(data);
+    } else {
+      result = saveOrderToSheet(data);
+    }
+
+    return createJsonResponse(result);
+  } catch (err) {
+    return createJsonResponse({
+      status: 'error',
+      message: err.toString()
+    });
+  }
+}
+
+/**
+ * ຟັງຊັນສຳລັບໃຫ້ໜ້າເວັບເອີ້ນໃຊ້ໂດຍກົງຜ່ານ google.script.run.saveOrderFromWebApp(data)
+ */
+function saveOrderFromWebApp(orderData) {
+  return saveOrderToSheet(orderData || {});
+}
+
+/**
+ * ຟັງຊັນຫຼັກໃນການບັນທຶກອໍເດີ້ລົງທັງ Orders, Order_Details ແລະ ອັບເດດສະຖານະໂຕະໃນ Tables_20
+ */
+function saveOrderToSheet(orderData) {
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+    var sheets = initializeSheetsIfNeeded();
+    var ordersSheet = sheets.ordersSheet;
+    var detailsSheet = sheets.detailsSheet;
+    var tablesSheet = sheets.tablesSheet;
+
+    var now = new Date();
+    var timestamp = Utilities.formatDate(now, CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm:ss');
+    var orderId = orderData.orderId || ('HK-' + Utilities.formatDate(now, CONFIG.TIMEZONE, 'yyyyMMdd-HHmmss'));
+    var tableName = orderData.tableName || 'ໂຕະ 01';
+    var customerName = orderData.customerName || 'ລູກຄ້າທົ່ວໄປ';
+    var itemsSummary = orderData.itemsSummary || '-';
+    var totalQty = Number(orderData.totalQty) || 0;
+    var totalAmount = Number(orderData.totalAmount) || 0;
+    var orderNote = orderData.orderNote || '-';
+    var channel = orderData.channel || 'Web App';
+    var status = ORDER_STATUS.PENDING;
+
+    // 1. ບັນທຶກສະຫຼຸບບິນລົງໜ້າ Orders
+    var orderRow = [
+      orderId,
+      timestamp,
+      tableName,
+      customerName,
+      itemsSummary,
+      totalQty,
+      totalAmount,
+      orderNote,
+      channel,
+      status
+    ];
+    ordersSheet.appendRow(orderRow);
+    var lastOrderRow = ordersSheet.getLastRow();
+    ordersSheet.getRange(lastOrderRow, 7).setNumberFormat('#,##0 "₭"');
+    applyOrderStatusValidation(ordersSheet.getRange(lastOrderRow, 10));
+
+    // 2. ບັນທຶກລາຍລະອຽດແຍກແຕ່ລະຈານລົງໜ້າ Order_Details
+    if (Array.isArray(orderData.items) && orderData.items.length > 0) {
+      var detailRows = [];
+      for (var i = 0; i < orderData.items.length; i++) {
+        var item = orderData.items[i] || {};
+        var qty = Number(item.qty) || 1;
+        var price = Number(item.price) || 0;
+        detailRows.push([
+          orderId,
+          timestamp,
+          tableName,
+          item.name || '-',
+          item.spice || '-',
+          item.note || '-',
+          qty,
+          price,
+          qty * price
+        ]);
+      }
+      var startDetailRow = detailsSheet.getLastRow() + 1;
+      detailsSheet.getRange(startDetailRow, 1, detailRows.length, 9).setValues(detailRows);
+      detailsSheet.getRange(startDetailRow, 8, detailRows.length, 2).setNumberFormat('#,##0 "₭"');
+    }
+
+    // 3. ອັບເດດສະຖານະໂຕະໃນໜ້າ Tables_20 (ເປີດໂຕະ + ບວກຍອດບິນປັດຈຸບັນ)
+    updateTableForOrder(tablesSheet, tableName, orderId, timestamp, totalAmount);
+
+    // 4. ຕັດສະຕັອກອັດຕະໂນມັດ ແລະ ແຈ້ງເຕືອນເມນູໃກ້ໝົດ
+    var stockAlerts = [];
+    try {
+      stockAlerts = deductStockForOrder(sheets.menuSheet, orderData.items);
+    } catch (stockErr) {
+      Logger.log('stock deduction warning: ' + stockErr.toString());
+    }
+
+    return {
+      status: 'success',
+      orderId: orderId,
+      timestamp: timestamp,
+      tableName: tableName,
+      stockAlerts: stockAlerts
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      message: err.toString()
+    };
+  } finally {
+    if (lock.hasLock()) {
+      lock.releaseLock();
+    }
+  }
+}
+
+/**
+ * ຟັງຊັນສຳລັບກົດ Run ເພື່ອສ້າງທຸກ Sheet Tab ທັນທີ (ສາມາດກົດຈາກເມນູ ຫຼື Apps Script Editor)
+ */
+function setupSheets() {
+  var result = initializeSheetsIfNeeded();
+  var msg = 'ສ້າງທຸກ Sheet Tab (Dashboard, Orders, Order_Details, Tables_20, Menu, Payments) ສຳເລັດແລ້ວ!\nURL: ' + result.spreadsheet.getUrl();
+  Logger.log(msg);
+
+  try {
+    result.spreadsheet.toast('ສ້າງທຸກ Sheet Tab ພ້ອມໃຊ້ງານສຳເລັດແລ້ວ!', '🍽️ ຮ້ານມື້ອື່ນກິນຟຣີ', 5);
+  } catch (err) {
+    // ບໍ່ສະແດງ toast ຖ້າລັນຈາກ Editor ໂດຍກົງ
+  }
+  return result.spreadsheet.getUrl();
+}
+
+/**
+ * ຟັງຊັນທົດສອບ: ສ້າງອໍເດີ້ຕົວຢ່າງ 1 ບິນ ເພື່ອກວດສອບການເຮັດວຽກຂອງທຸກ Tab
+ */
+function testSampleOrder() {
+  var sample = {
+    tableName: 'ໂຕະ 01',
+    customerName: 'ລູກຄ້າທົດສອບ',
+    itemsSummary: 'ລາບງົວສຸກຕົ້ນຕຳລັບ x1 (ເຜັດກາງ) | ຕຳໝາກຫຸ່ງຫຼວງພະບາງ x1 (ເຜັດຫຼາຍ) | ປີ້ງໄກ່ນາປົ່ງ x1',
+    totalQty: 3,
+    totalAmount: 231000,
+    orderNote: 'ທົດສອບລະບົບ Auto Sheet Tabs',
+    channel: 'System Test',
+    items: [
+      { name: 'ລາບງົວສຸກຕົ້ນຕຳລັບ', spice: 'ເຜັດກາງ', note: '-', qty: 1, price: 85000 },
+      { name: 'ຕຳໝາກຫຸ່ງຫຼວງພະບາງ', spice: 'ເຜັດຫຼາຍ', note: 'ບໍ່ໃສ່ແປ້ງນົວ', qty: 1, price: 48000 },
+      { name: 'ປີ້ງໄກ່ນາປົ່ງຕົ້ນຕຳລັບ', spice: 'ບໍ່ເຜັດ', note: '-', qty: 1, price: 98000 }
+    ]
+  };
+  var res = saveOrderToSheet(sample);
+  Logger.log('Test Order Result: ' + JSON.stringify(res));
+  return res;
+}
+
+/**
+ * ດຶງໄຟລ໌ Google Spreadsheet ແບບອັດຕະໂນມັດ
+ * (ຮອງຮັບ Bound Script, ກຳນົດ ID ເອງ, ຫຼື ສ້າງໄຟລ໌ໃໝ່ອັດຕະໂນມັດຖ້າເປັນ Standalone)
+ */
+function getTargetSpreadsheet() {
+  // 1. ຖ້າກຳນົດ SPREADSHEET_ID ໄວ້ໃນ CONFIG
+  if (CONFIG.SPREADSHEET_ID && CONFIG.SPREADSHEET_ID.trim() !== '') {
+    return SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID.trim());
+  }
+
+  // 2. ຖ້າເປີດ Apps Script ຈາກໃນ Google Sheet ໂດຍກົງ (Bound Script)
+  var activeSs = SpreadsheetApp.getActiveSpreadsheet();
+  if (activeSs) {
+    return activeSs;
+  }
+
+  // 3. ຖ້າເປັນ Standalone Script ໃຫ້ກວດສອບໄຟລ໌ທີ່ເຄີຍສ້າງອັດຕະໂນມັດໄວ້ກ່ອນໜ້າ
+  var props = PropertiesService.getScriptProperties();
+  var savedId = props.getProperty('AUTO_SPREADSHEET_ID');
+  if (savedId) {
+    try {
+      return SpreadsheetApp.openById(savedId);
+    } catch (err) {
+      // ຖ້າໄຟລ໌ເກົ່າຖືກລຶບ ຈະສ້າງໃໝ່ຂ້າງລຸ່ມ
+    }
+  }
+
+  // 4. ສ້າງໄຟລ໌ Google Sheet ໃໝ່ໃຫ້ອັດຕະໂນມັດໃນ Google Drive
+  var newSs = SpreadsheetApp.create(CONFIG.AUTO_SPREADSHEET_NAME);
+  props.setProperty('AUTO_SPREADSHEET_ID', newSs.getId());
+  Logger.log('ສ້າງໄຟລ໌ Google Sheet ໃໝ່ອັດຕະໂນມັດ: ' + newSs.getUrl());
+  return newSs;
+}
+
+/**
+ * ກວດສອບ ແລະ ສ້າງທຸກ Sheet Tab ແບບອັດຕະໂນມັດ (Auto)
+ */
+function initializeSheetsIfNeeded() {
+  var ss = getTargetSpreadsheet();
+
+  // --- TAB 1: Orders (ສະຫຼຸບອໍເດີ້ແຕ່ລະບິນ) ---
+  var ordersSheet = getOrCreateSheet(ss, CONFIG.ORDERS_SHEET_NAME);
+  if (ordersSheet.getLastRow() === 0) {
+    ordersSheet.appendRow(ORDER_HEADERS);
+    styleHeaderRow(ordersSheet, ORDER_HEADERS.length);
+    setColumnWidths(ordersSheet, [160, 150, 100, 140, 340, 110, 140, 180, 150, 190]);
+    applyOrderStatusValidation(ordersSheet.getRange('J2:J500'));
+    ordersSheet.setTabColor('#d4af37');
+  }
+  ensureOrdersSheetLayout(ordersSheet);
+
+  // --- TAB 2: Order_Details (ລາຍລະອຽດແຍກແຕ່ລະຈານ) ---
+  var detailsSheet = getOrCreateSheet(ss, CONFIG.DETAILS_SHEET_NAME);
+  if (detailsSheet.getLastRow() === 0) {
+    var detailHeaders = [
+      'ລະຫັດອໍເດີ້ (Order ID)',
+      'ວັນທີ-ເວລາ',
+      'ເລກໂຕະ',
+      'ຊື່ເມນູອາຫານ',
+      'ລະດັບຄວາມເຜັດ',
+      'ໝາຍເຫດ',
+      'ຈຳນວນ',
+      'ລາຄາຕໍ່ຈານ (LAK)',
+      'ລາຄາລວມ (LAK)'
+    ];
+    detailsSheet.appendRow(detailHeaders);
+    styleHeaderRow(detailsSheet, detailHeaders.length);
+    setColumnWidths(detailsSheet, [160, 150, 100, 240, 130, 180, 90, 140, 140]);
+    detailsSheet.setTabColor('#b59024');
+  }
+
+  // --- TAB 3: Tables_20 (ຈັດການສະຖານະ 20 ໂຕະອັດຕະໂນມັດ) ---
+  var tablesSheet = getOrCreateSheet(ss, CONFIG.TABLES_SHEET_NAME);
+  if (tablesSheet.getLastRow() === 0) {
+    tablesSheet.appendRow(TABLE_HEADERS);
+    styleHeaderRow(tablesSheet, TABLE_HEADERS.length);
+
+    var tableRows = [];
+    for (var i = 1; i <= 20; i++) {
+      var numStr = (i < 10 ? '0' : '') + i;
+      var code = 'T' + numStr;
+      var tableName = 'ໂຕະ ' + numStr;
+      var seats = 4;
+      if (i >= 9 && i <= 15) {
+        seats = 6;
+      } else if (i >= 16) {
+        seats = (i >= 19) ? 12 : 8;
+      }
+      var rowNum = i + 1;
+      var sumFormula = '=SUMIF(' + CONFIG.ORDERS_SHEET_NAME + '!$C$2:$C, B' + rowNum + ', ' + CONFIG.ORDERS_SHEET_NAME + '!$G$2:$G)';
+      tableRows.push([code, tableName, seats, TABLE_STATUS.AVAILABLE, '-', '-', sumFormula, '-', '-', 0]);
+    }
+
+    tablesSheet.getRange(2, 1, tableRows.length, TABLE_HEADERS.length).setValues(tableRows);
+    tablesSheet.getRange(2, 7, tableRows.length, 1).setNumberFormat('#,##0 "₭"');
+    tablesSheet.getRange(2, 10, tableRows.length, 1).setNumberFormat('#,##0 "₭"');
+    tablesSheet.getRange(2, 1, tableRows.length, 1).setHorizontalAlignment('center');
+    tablesSheet.getRange(2, 3, tableRows.length, 1).setHorizontalAlignment('center');
+    applyTableStatusValidation(tablesSheet.getRange('D2:D21'));
+    setColumnWidths(tablesSheet, [100, 120, 120, 190, 170, 160, 190, 160, 160, 190]);
+    tablesSheet.setTabColor('#10b981');
+  }
+  ensureTablesSheetLayout(tablesSheet);
+
+  // --- TAB 4: Menu (ເມນູອາຫານ + ສະຕັອກ ຈັດການຜ່ານ Sheet) ---
+  var menuSheet = getOrCreateSheet(ss, CONFIG.MENU_SHEET_NAME);
+  if (menuSheet.getLastRow() === 0) {
+    menuSheet.appendRow(MENU_HEADERS);
+    styleHeaderRow(menuSheet, MENU_HEADERS.length);
+    setColumnWidths(menuSheet, [70, 240, 240, 170, 120, 320, 240, 90, 90, 200, 120, 130, 190]);
+    menuSheet.getRange(2, 5, 200, 1).setNumberFormat('#,##0 "₭"');
+    menuSheet.getRange(2, 11, 200, 2).setNumberFormat('#,##0');
+    menuSheet.getRange(2, 10, 200, 1).setDataValidation(
+      SpreadsheetApp.newDataValidation()
+        .requireValueInList(['ຂາຍຢູ່', 'ປິດຂາຍ', 'ໝົດ'], true)
+        .setAllowInvalid(true)
+        .build()
+    );
+    menuSheet.getRange(2, 13, 200, 1).setDataValidation(
+      SpreadsheetApp.newDataValidation()
+        .requireValueInList(['TRUE', 'FALSE'], true)
+        .setAllowInvalid(true)
+        .build()
+    );
+    menuSheet.setTabColor('#8b5cf6');
+  }
+  ensureMenuSheetLayout(menuSheet);
+
+  // --- TAB 5: Payments (ບັນທຶກການຊຳລະເງິນ) ---
+  var paymentsSheet = getOrCreateSheet(ss, CONFIG.PAYMENTS_SHEET_NAME);
+  if (paymentsSheet.getLastRow() === 0) {
+    paymentsSheet.appendRow(PAYMENT_HEADERS);
+    styleHeaderRow(paymentsSheet, PAYMENT_HEADERS.length);
+    setColumnWidths(paymentsSheet, [150, 150, 200, 260, 140, 130, 140, 120, 150, 190, 150, 220]);
+    paymentsSheet.getRange(2, 5, 300, 5).setNumberFormat('#,##0 "₭"');
+    paymentsSheet.setTabColor('#0ea5e9');
+  }
+  ensurePaymentsSheetLayout(paymentsSheet);
+
+  // --- TAB 6: Dashboard (ສະຫຼຸບຍອດຂາຍອັດຕະໂນມັດ) ---
+  var dashboardSheet = getOrCreateSheet(ss, CONFIG.DASHBOARD_SHEET_NAME);
+  if (dashboardSheet.getLastRow() === 0) {
+    setupDashboardSheet(dashboardSheet);
+    dashboardSheet.setTabColor('#1d1a17');
+  }
+  ensureDashboardSheetLayout(dashboardSheet);
+
+  // --- TAB 7: Settings (ຕັ້ງຄ່າຮ້ານ: ຊື່, ໂລໂກ, ຄຳຂວັນ, WhatsApp) ---
+  var settingsSheet = getOrCreateSheet(ss, CONFIG.SETTINGS_SHEET_NAME);
+  if (settingsSheet.getLastRow() === 0) {
+    settingsSheet.appendRow(['Key', 'Value']);
+    styleHeaderRow(settingsSheet, 2);
+    setColumnWidths(settingsSheet, [180, 420]);
+    settingsSheet.setTabColor('#d4af37');
+    settingsSheet.getRange(2, 1, 2, 2).setValues([
+      ['restaurantName', 'ຮ້ານມື້ອື່ນກິນຟຣີ'],
+      ['logoUrl', 'https://lh3.googleusercontent.com/d/1n-30rgo4P6rXdO7BchkntA3rUmV2kHsB']
+    ]);
+  }
+
+  // ລຶບໜ້າ "Sheet1" ທີ່ວ່າງເປົ່າອອກອັດຕະໂນມັດ (ສະເພາະກໍລະນີຍັງບໍ່ມີຂໍ້ມູນໃດໆ)
+  removeEmptyDefaultSheet(ss);
+
+  return {
+    spreadsheet: ss,
+    dashboardSheet: dashboardSheet,
+    ordersSheet: ordersSheet,
+    detailsSheet: detailsSheet,
+    tablesSheet: tablesSheet,
+    menuSheet: menuSheet,
+    paymentsSheet: paymentsSheet,
+    settingsSheet: settingsSheet
+  };
+}
+
+/**
+ * ດຶງ Sheet Tab ຕາມຊື່ ຫຼື ສ້າງໃໝ່ອັດຕະໂນມັດຖ້າຍັງບໍ່ມີ
+ */
+function getOrCreateSheet(ss, sheetName) {
+  var sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+  }
+  return sheet;
+}
+
+/**
+ * ສ້າງຕາຕະລາງ Dashboard ພ້ອມສູດຄິດໄລ່ອັດຕະໂນມັດ
+ */
+function setupDashboardSheet(sheet) {
+  var oName = CONFIG.ORDERS_SHEET_NAME;
+  var tName = CONFIG.TABLES_SHEET_NAME;
+
+  sheet.getRange('A1:C1').merge()
+    .setValue('🍽️ ສະຫຼຸບພາບລວມຮ້ານອາຫານ • ຮ້ານມື້ອື່ນກິນຟຣີ')
+    .setBackground('#1d1a17')
+    .setFontColor('#f3db94')
+    .setFontWeight('bold')
+    .setFontSize(14)
+    .setVerticalAlignment('middle')
+    .setHorizontalAlignment('center');
+  sheet.setRowHeight(1, 42);
+
+  var headers = ['ລາຍການສະຫຼຸບ (KPI)', 'ຄ່າປັດຈຸບັນ', 'ໝາຍເຫດ'];
+  sheet.getRange(3, 1, 1, 3).setValues([headers]);
+  sheet.getRange(3, 1, 1, 3)
+    .setBackground('#2a2521')
+    .setFontColor('#f3db94')
+    .setFontWeight('bold')
+    .setHorizontalAlignment('center');
+
+  var kpiRows = [
+    ['ຍອດຂາຍລວມທັງໝົດ (LAK)', '=SUM(' + oName + '!G2:G)', 'ລວມທຸກອໍເດີ້ໃນໜ້າ Orders'],
+    ['ຈຳນວນບິນອໍເດີ້ທັງໝົດ', '=COUNTA(' + oName + '!A2:A)', 'ຈຳນວນບິນທີ່ສັ່ງເຂົ້າມາ'],
+    ['ຈຳນວນອາຫານທີ່ສັ່ງທັງໝົດ (ຈານ)', '=SUM(' + oName + '!F2:F)', 'ລວມຈຳນວນຈານທຸກລາຍການ'],
+    ['ອໍເດີ້ທີ່ກຳລັງລໍຖ້າເຮັດອາຫານ (Pending)', '=COUNTIF(' + oName + '!J2:J, "ລໍຖ້າເຮັດອາຫານ (Pending)")', 'ຕ້ອງການໃຫ້ຄົວດຳເນີນການ'],
+    ['ອໍເດີ້ທີ່ຊຳລະເງິນແລ້ວ (Paid)', '=COUNTIF(' + oName + '!J2:J, "ຊຳລະເງິນແລ້ວ (Paid)")', 'ປິດບິນສຳເລັດແລ້ວ'],
+    ['ຈຳນວນໂຕະທີ່ກຳລັງໃຊ້ບໍລິການ', '=COUNTIF(' + tName + '!D2:D, "ກຳລັງໃຊ້ບໍລິການ (Occupied)")', 'ອັບເດດຈາກໜ້າ Tables_20']
+  ];
+
+  sheet.getRange(4, 1, kpiRows.length, 3).setValues(kpiRows);
+  sheet.getRange('B4').setNumberFormat('#,##0 "₭"').setFontWeight('bold').setFontColor('#0f766e');
+  sheet.getRange('B5:B9').setNumberFormat('#,##0').setFontWeight('bold');
+  sheet.getRange('B4:B9').setHorizontalAlignment('right');
+  sheet.getRange('A4:C9').setBorder(true, true, true, true, true, true, '#d6d3d1', SpreadsheetApp.BorderStyle.SOLID);
+  setColumnWidths(sheet, [300, 180, 260]);
+}
+
+/**
+ * ອັບເດດແຖວໂຕະໃນໜ້າ Tables_20 ເມື່ອມີການສັ່ງອາຫານໃໝ່
+ * - ເປີດໂຕະ (Occupied) ຖ້າຍັງບໍ່ໄດ້ເປີດ
+ * - ບັນທຶກເວລາເປີດໂຕະ
+ * - ບວກຍອດບິນປັດຈຸບັນ (ຄໍລຳ K)
+ */
+function updateTableForOrder(tablesSheet, tableName, orderId, timestamp, totalAmount) {
+  try {
+    var rowIndex = findTableRow(tablesSheet, tableName);
+    if (!rowIndex) return;
+
+    var row = tablesSheet.getRange(rowIndex, 1, 1, TABLE_HEADERS.length).getValues()[0];
+    var status = String(row[3] || '').trim();
+    var openTime = String(row[7] || '').trim();
+    if (status !== TABLE_STATUS.OCCUPIED || !openTime || openTime === '-') {
+      openTime = timestamp;
+    }
+    var currentTotal = (Number(row[9]) || 0) + (Number(totalAmount) || 0);
+
+    // ຂຽນ D, E, F (ບໍ່ແຕະຕ້ອງ G ເພື່ອຮັກສາສູດ SUMIF)
+    tablesSheet.getRange(rowIndex, 4, 1, 3).setValues([[
+      TABLE_STATUS.OCCUPIED,
+      orderId,
+      timestamp
+    ]]);
+    // ຂຽນ H (ເວລາເປີດ), I (ເວລາປິດ = '-'), J (ຍອດບິນປັດຈຸບັນ)
+    tablesSheet.getRange(rowIndex, 8, 1, 3).setValues([[
+      openTime,
+      '-',
+      currentTotal
+    ]]);
+    tablesSheet.getRange(rowIndex, 10).setNumberFormat('#,##0 "₭"');
+  } catch (err) {
+    Logger.log('updateTableForOrder warning: ' + err.toString());
+  }
+}
+
+/**
+ * ຊອກຫາແຖວຂອງໂຕະໃນ Tables_20 ຕາມຊື່ໂຕະ
+ */
+function findTableRow(tablesSheet, tableName) {
+  var lastRow = tablesSheet.getLastRow();
+  if (lastRow < 2) return 0;
+  var names = tablesSheet.getRange(2, 2, lastRow - 1, 1).getValues();
+  for (var i = 0; i < names.length; i++) {
+    if (String(names[i][0]).trim() === String(tableName).trim()) {
+      return i + 2;
+    }
+  }
+  return 0;
+}
+
+/**
+ * ກວດສອບວ່າ Menu ມີຄໍລຳສະຕັອກຄົບ 13 ຄໍລຳ ຫຼືບໍ່ (ສຳລັບ Sheet ເກົ່າທີ່ມີ 10 ຄໍລຳ)
+ */
+function ensureMenuSheetLayout(menuSheet) {
+  try {
+    var current = menuSheet.getRange(1, 1, 1, MENU_HEADERS.length).getValues()[0];
+    var needsUpgrade = false;
+    for (var i = 0; i < MENU_HEADERS.length; i++) {
+      if (String(current[i] || '').trim() === '') {
+        needsUpgrade = true;
+        break;
+      }
+    }
+    if (!needsUpgrade) return;
+
+    for (var j = 0; j < MENU_HEADERS.length; j++) {
+      if (String(current[j] || '').trim() === '') {
+        menuSheet.getRange(1, j + 1).setValue(MENU_HEADERS[j]);
+      }
+    }
+    setColumnWidths(menuSheet, [70, 240, 240, 170, 120, 320, 240, 90, 90, 200, 120, 130, 190]);
+    menuSheet.getRange(1, 1, 1, MENU_HEADERS.length)
+      .setBackground('#1d1a17')
+      .setFontColor('#f3db94')
+      .setFontWeight('bold')
+      .setHorizontalAlignment('center')
+      .setVerticalAlignment('middle');
+    menuSheet.getRange(2, 5, 200, 1).setNumberFormat('#,##0 "₭"');
+    menuSheet.getRange(2, 11, 200, 2).setNumberFormat('#,##0');
+  } catch (err) {
+    Logger.log('ensureMenuSheetLayout warning: ' + err.toString());
+  }
+}
+
+/**
+ * ຕັດສະຕັອກອັດຕະໂນມັດເມື່ອມີການສັ່ງອາຫານ
+ * - ຖ້າຄໍລຳ K (ສະຕັອກ) ຫວ່າງ = ບໍ່ຈຳກັດ ຈະບໍ່ຕັດ
+ * - ຖ້າຄໍລຳ M (ຕັດອັດຕະໂນມັດ) ເປັນ FALSE ຈະບໍ່ຕັດ
+ * - ເມື່ອສະຕັອກໝົດ ຈະປ່ຽນສະຖານະເປັນ "ໝົດ"
+ */
+function deductStockForOrder(menuSheet, items) {
+  var alerts = [];
+  if (!menuSheet || !Array.isArray(items) || items.length === 0) return alerts;
+
+  var lastRow = menuSheet.getLastRow();
+  if (lastRow < 2) return alerts;
+
+  var values = menuSheet.getRange(2, 1, lastRow - 1, MENU_HEADERS.length).getValues();
+  var updates = [];
+
+  for (var i = 0; i < items.length; i++) {
+    var item = items[i] || {};
+    var itemId = Number(item.id);
+    var qty = Number(item.qty) || 0;
+    if (!itemId || qty <= 0) continue;
+
+    for (var r = 0; r < values.length; r++) {
+      if (Number(values[r][0]) !== itemId) continue;
+
+      var autoCell = values[r][12];
+      var autoRaw = (autoCell === null || autoCell === undefined) ? '' : String(autoCell).trim();
+      var autoDeduct = autoRaw === '' ? true : toBoolean(autoRaw);
+      if (!autoDeduct) break;
+
+      var stockRaw = values[r][10];
+      if (stockRaw === '' || stockRaw === null || stockRaw === undefined) break;
+
+      var stockBefore = Number(stockRaw) || 0;
+      var stockAfter = Math.max(0, stockBefore - qty);
+      var threshold = Number(values[r][11]) || 0;
+      values[r][10] = stockAfter;
+
+      if (stockAfter <= 0) {
+        values[r][9] = 'ໝົດ';
+      }
+
+      updates.push({
+        row: r + 2,
+        stock: stockAfter,
+        status: String(values[r][9] || '')
+      });
+
+      if (stockAfter <= threshold || stockAfter <= 0) {
+        alerts.push({
+          id: itemId,
+          name: String(values[r][1] || ''),
+          stock: stockAfter,
+          threshold: threshold,
+          outOfStock: stockAfter <= 0
+        });
+      }
+      break;
+    }
+  }
+
+  for (var u = 0; u < updates.length; u++) {
+    menuSheet.getRange(updates[u].row, 10, 1, 2).setValues([[updates[u].status, updates[u].stock]]);
+  }
+
+  return alerts;
+}
+
+/**
+ * ອ່ານລາຍການສະຕັອກຂອງທຸກເມນູທີ່ຕັ້ງຄ່າສະຕັອກໄວ້
+ * (ໃຊ້ສຳລັບ sync ສະຕັອກໄປຫຼາຍອຸປະກອນ)
+ */
+function readMenuStockItems(menuSheet) {
+  var items = [];
+  if (!menuSheet) return items;
+  var lastRow = menuSheet.getLastRow();
+  if (lastRow < 2) return items;
+
+  var values = menuSheet.getRange(2, 1, lastRow - 1, MENU_HEADERS.length).getValues();
+  for (var i = 0; i < values.length; i++) {
+    var name = String(values[i][1] || '').trim();
+    if (!name) continue;
+
+    var stockRaw = values[i][10];
+    if (stockRaw === '' || stockRaw === null || stockRaw === undefined) continue;
+
+    var status = String(values[i][9] || '').trim();
+    var stock = Number(stockRaw) || 0;
+    var threshold = Number(values[i][11]) || 0;
+    var outOfStock = stock <= 0 || status.indexOf('ໝົດ') !== -1;
+
+    items.push({
+      id: Number(values[i][0]) || (i + 1),
+      name: name,
+      stock: stock,
+      threshold: threshold,
+      status: status,
+      lowStock: !outOfStock && stock <= threshold,
+      outOfStock: outOfStock
+    });
+  }
+  return items;
+}
+
+/**
+ * ອ່ານລາຍການສະຕັອກທີ່ໃກ້ໝົດ / ໝົດແລ້ວ
+ */
+function readStockAlerts(menuSheet) {
+  return readMenuStockItems(menuSheet).filter(function (item) {
+    return item.lowStock || item.outOfStock;
+  });
+}
+
+/**
+ * API: ດຶງລາຍການແຈ້ງເຕືອນສະຕັອກ
+ */
+function getStockAlerts() {
+  var sheets = initializeSheetsIfNeeded();
+  var alerts = readStockAlerts(sheets.menuSheet);
+  return {
+    status: 'ok',
+    alerts: alerts,
+    outOfStockCount: alerts.filter(function (a) { return a.outOfStock; }).length,
+    lowStockCount: alerts.filter(function (a) { return !a.outOfStock; }).length
+  };
+}
+function readTables(tablesSheet) {
+  if (!tablesSheet) return [];
+  var lastRow = tablesSheet.getLastRow();
+  if (lastRow < 2) return [];
+
+  var values = tablesSheet.getRange(2, 1, lastRow - 1, TABLE_HEADERS.length).getValues();
+  var tables = [];
+  for (var i = 0; i < values.length; i++) {
+    var row = values[i];
+    var name = String(row[1] || '').trim();
+    if (!name) continue;
+    tables.push({
+      code: String(row[0] || ''),
+      name: name,
+      seats: Number(row[2]) || 0,
+      status: String(row[3] || TABLE_STATUS.AVAILABLE),
+      lastOrderId: formatSheetValue(row[4]),
+      lastOrderTime: formatSheetValue(row[5]),
+      lifetimeTotal: Number(row[6]) || 0,
+      openTime: formatSheetValue(row[7]),
+      closeTime: formatSheetValue(row[8]),
+      currentTotal: Number(row[9]) || 0
+    });
+  }
+  return tables;
+}
+
+/**
+ * ແປງຄ່າຈາກ Sheet (Date ຫຼື string) ໃຫ້ເປັນ string ອ່ານງ່າຍ
+ */
+function formatSheetValue(value) {
+  if (value === null || value === undefined || value === '') return '-';
+  if (Object.prototype.hasOwnProperty && Object.prototype.toString.call(value) === '[object Date]') {
+    return Utilities.formatDate(value, CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm:ss');
+  }
+  return String(value);
+}
+
+/**
+ * ກວດສອບ ແລະ ປັບຕາຕະລາງ Orders ໃຫ້ບໍ່ມີຄໍລຳ ໂຊນ (Zone) (10 ຄໍລຳ)
+ */
+function ensureOrdersSheetLayout(ordersSheet) {
+  try {
+    if (!ordersSheet || ordersSheet.getLastRow() < 1) return;
+    var lastCol = ordersSheet.getLastColumn();
+    var headers = ordersSheet.getRange(1, 1, 1, Math.max(lastCol, ORDER_HEADERS.length)).getValues()[0];
+    var col4Header = String(headers[3] || '');
+    if (col4Header.indexOf('ໂຊນ') !== -1 || col4Header.toLowerCase().indexOf('zone') !== -1) {
+      ordersSheet.deleteColumn(4);
+      setColumnWidths(ordersSheet, [160, 150, 100, 140, 340, 110, 140, 180, 150, 190]);
+      var rowCount = Math.max(100, ordersSheet.getLastRow() - 1);
+      ordersSheet.getRange(2, 7, rowCount, 1).setNumberFormat('#,##0 "₭"');
+      ordersSheet.getRange(2, 10, rowCount, 1).clearDataValidations();
+      applyOrderStatusValidation(ordersSheet.getRange('J2:J' + Math.max(500, ordersSheet.getLastRow() + 50)));
+    }
+  } catch (err) {
+    Logger.log('ensureOrdersSheetLayout warning: ' + err.toString());
+  }
+}
+
+/**
+ * ກວດສອບ ແລະ ປັບຕາຕະລາງ Payments ໃຫ້ບໍ່ມີຄໍລຳ ໂຊນ (Zone) (12 ຄໍລຳ)
+ */
+function ensurePaymentsSheetLayout(paymentsSheet) {
+  try {
+    if (!paymentsSheet || paymentsSheet.getLastRow() < 1) return;
+    var lastCol = paymentsSheet.getLastColumn();
+    var headers = paymentsSheet.getRange(1, 1, 1, Math.max(lastCol, PAYMENT_HEADERS.length)).getValues()[0];
+    var col4Header = String(headers[3] || '');
+    if (col4Header.indexOf('ໂຊນ') !== -1 || col4Header.toLowerCase().indexOf('zone') !== -1) {
+      paymentsSheet.deleteColumn(4);
+      setColumnWidths(paymentsSheet, [150, 150, 200, 260, 140, 130, 140, 120, 150, 190, 150, 220]);
+      paymentsSheet.getRange(2, 5, Math.max(300, paymentsSheet.getLastRow()), 5).setNumberFormat('#,##0 "₭"');
+    }
+  } catch (err) {
+    Logger.log('ensurePaymentsSheetLayout warning: ' + err.toString());
+  }
+}
+
+/**
+ * ອັບເດດສູດ Dashboard ໃຫ້ກົງກັບຄໍລຳໃໝ່ (Orders G/F/J ແລະ Tables_20 D)
+ */
+function ensureDashboardSheetLayout(dashboardSheet) {
+  try {
+    if (!dashboardSheet || dashboardSheet.getLastRow() < 9) return;
+    var b4Formula = String(dashboardSheet.getRange('B4').getFormula() || '');
+    var b9Formula = String(dashboardSheet.getRange('B9').getFormula() || '');
+    if (b4Formula.indexOf('!H2:H') !== -1 || b9Formula.indexOf('!E2:E') !== -1) {
+      var oName = CONFIG.ORDERS_SHEET_NAME;
+      var tName = CONFIG.TABLES_SHEET_NAME;
+      dashboardSheet.getRange('B4:B9').setFormulas([
+        ['=SUM(' + oName + '!G2:G)'],
+        ['=COUNTA(' + oName + '!A2:A)'],
+        ['=SUM(' + oName + '!F2:F)'],
+        ['=COUNTIF(' + oName + '!J2:J, "ລໍຖ້າເຮັດອາຫານ (Pending)")'],
+        ['=COUNTIF(' + oName + '!J2:J, "ຊຳລະເງິນແລ້ວ (Paid)")'],
+        ['=COUNTIF(' + tName + '!D2:D, "ກຳລັງໃຊ້ບໍລິການ (Occupied)")']
+      ]);
+    }
+  } catch (err) {
+    Logger.log('ensureDashboardSheetLayout warning: ' + err.toString());
+  }
+}
+
+/**
+ * ກວດສອບວ່າ Tables_20 ມີຄໍລຳຄົບ 10 ຫຼືບໍ່ ແລະ ລຶບຄໍລຳ Zone ຖ້າເປັນ Sheet ເກົ່າ
+ */
+function ensureTablesSheetLayout(tablesSheet) {
+  try {
+    var lastCol = Math.max(tablesSheet.getLastColumn(), TABLE_HEADERS.length);
+    var current = tablesSheet.getRange(1, 1, 1, lastCol).getValues()[0];
+    var col3Header = String(current[2] || '');
+    var removedZoneCol = false;
+
+    if (col3Header.indexOf('ໂຊນ') !== -1 || col3Header.toLowerCase().indexOf('zone') !== -1) {
+      tablesSheet.deleteColumn(3);
+      removedZoneCol = true;
+      current = tablesSheet.getRange(1, 1, 1, TABLE_HEADERS.length).getValues()[0];
+    }
+
+    var needsUpgrade = removedZoneCol;
+    for (var i = 0; i < TABLE_HEADERS.length; i++) {
+      if (String(current[i] || '').trim() === '') {
+        needsUpgrade = true;
+        break;
+      }
+    }
+    // ຖ້າຫົວຕາຕະລາງຄົບແລ້ວ ບໍ່ຕ້ອງຂຽນຊ້ຳ (ຫຼີກລ້ຽງການເອີ້ນ API ຫຼາຍເກີນໄປຕອນອ່ານຂໍ້ມູນ)
+    if (!needsUpgrade) return;
+
+    for (var j = 0; j < TABLE_HEADERS.length; j++) {
+      if (String(current[j] || '').trim() === '') {
+        tablesSheet.getRange(1, j + 1).setValue(TABLE_HEADERS[j]);
+      }
+    }
+    setColumnWidths(tablesSheet, [100, 120, 120, 190, 170, 160, 190, 160, 160, 190]);
+    tablesSheet.getRange(1, 1, 1, TABLE_HEADERS.length)
+      .setBackground('#1d1a17')
+      .setFontColor('#f3db94')
+      .setFontWeight('bold')
+      .setHorizontalAlignment('center')
+      .setVerticalAlignment('middle');
+    var rowCount = Math.max(20, tablesSheet.getLastRow() - 1);
+    if (removedZoneCol && tablesSheet.getLastRow() >= 2) {
+      var dataRows = tablesSheet.getLastRow() - 1;
+      var formulas = [];
+      for (var r = 0; r < dataRows; r++) {
+        var rowNum = r + 2;
+        formulas.push(['=SUMIF(' + CONFIG.ORDERS_SHEET_NAME + '!$C$2:$C, B' + rowNum + ', ' + CONFIG.ORDERS_SHEET_NAME + '!$G$2:$G)']);
+      }
+      tablesSheet.getRange(2, 7, dataRows, 1).setFormulas(formulas);
+      tablesSheet.getRange(2, 5, rowCount, 1).clearDataValidations();
+    }
+    tablesSheet.getRange(2, 7, rowCount, 1).setNumberFormat('#,##0 "₭"');
+    tablesSheet.getRange(2, 10, rowCount, 1).setNumberFormat('#,##0 "₭"');
+    tablesSheet.getRange(2, 1, rowCount, 1).setHorizontalAlignment('center');
+    tablesSheet.getRange(2, 3, rowCount, 1).setHorizontalAlignment('center');
+    applyTableStatusValidation(tablesSheet.getRange('D2:D' + (rowCount + 1)));
+  } catch (err) {
+    Logger.log('ensureTablesSheetLayout warning: ' + err.toString());
+  }
+}
+
+/**
+ * ສ້າງ Dropdown ສະຖານະອໍເດີ້ໃນໜ້າ Orders
+ */
+function applyOrderStatusValidation(range) {
+  var rule = SpreadsheetApp.newDataValidation()
+    .requireValueInList(ORDER_STATUS_LIST, true)
+    .setAllowInvalid(true)
+    .build();
+  range.setDataValidation(rule);
+}
+
+/**
+ * ສ້າງ Dropdown ສະຖານະໂຕະໃນໜ້າ Tables_20
+ */
+function applyTableStatusValidation(range) {
+  var rule = SpreadsheetApp.newDataValidation()
+    .requireValueInList(TABLE_STATUS_LIST, true)
+    .setAllowInvalid(true)
+    .build();
+  range.setDataValidation(rule);
+}
+
+/**
+ * ລຶບໜ້າ "Sheet1" ທີ່ວ່າງເປົ່າອອກ ເພື່ອໃຫ້ໄຟລ໌ສະອາດສວຍງາມ
+ */
+function removeEmptyDefaultSheet(ss) {
+  try {
+    var defaultSheet = ss.getSheetByName('Sheet1');
+    if (defaultSheet && ss.getSheets().length > 1) {
+      if (defaultSheet.getLastRow() === 0 && defaultSheet.getLastColumn() === 0) {
+        ss.deleteSheet(defaultSheet);
+      }
+    }
+  } catch (err) {
+    // ຂ້າມໄປຖ້າບໍ່ສາມາດລຶບໄດ້
+  }
+}
+
+/**
+ * ຕົກແຕ່ງຫົວຕາຕະລາງໃຫ້ສວຍງາມ ໂທນດຳ-ຄຳ ລະດັບພຣີມຽມ
+ */
+function styleHeaderRow(sheet, columnCount) {
+  sheet.getRange(1, 1, 1, columnCount)
+    .setBackground('#1d1a17')
+    .setFontColor('#f3db94')
+    .setFontWeight('bold')
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle');
+  sheet.setRowHeight(1, 34);
+  sheet.setFrozenRows(1);
+}
+
+/**
+ * ກຳນົດຄວາມກວ້າງຂອງແຕ່ລະຄໍລຳໃຫ້ອ່ານງ່າຍອັດຕະໂນມັດ
+ */
+function setColumnWidths(sheet, widths) {
+  for (var i = 0; i < widths.length; i++) {
+    sheet.setColumnWidth(i + 1, widths[i]);
+  }
+}
+
+/**
+ * ຊ່ວຍສ້າງ JSON Response ໃຫ້ສະອາດ
+ */
+function createJsonResponse(payload) {
+  return ContentService
+    .createTextOutput(JSON.stringify(payload))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ============================================================================
+ *  API ສຳລັບໜ້າເວັບ: Bootstrap, Kitchen Display, Menu, ປ່ຽນສະຖານະ, ປິດບິນ
+ * ========================================================================== */
+
+/**
+ * ດຶງ URL ຂອງ Web App ປັດຈຸບັນ
+ */
+function getWebAppUrl() {
+  try {
+    var url = ScriptApp.getService().getUrl();
+    if (url) return url;
+  } catch (err) {
+    // ຖ້າລັນຈາກ Editor ຈະບໍ່ມີ URL
+  }
+  return CONFIG.WEB_APP_URL;
+}
+
+/**
+ * ຂໍ້ມູນເລີ່ມຕົ້ນສຳລັບໜ້າເວັບ (Web App URL, ສະຖານະໂຕະ, ສະຖານະເມນູ)
+ * ເອີ້ນຜ່ານ google.script.run.getAppBootstrapData() ຫຼື ?mode=api&action=bootstrap
+ */
+function getAppBootstrapData(orderIds) {
+  var sheets = initializeSheetsIfNeeded();
+  var tables = readTables(sheets.tablesSheet);
+  var stockAlerts = readStockAlerts(sheets.menuSheet);
+  var stockItems = readMenuStockItems(sheets.menuSheet);
+  var ids = normalizeStringList(orderIds);
+  var orderStatuses = ids.length ? readOrderStatusesMap(sheets.ordersSheet, ids) : {};
+  var appSettings = readAppSettings(sheets.settingsSheet);
+
+  return {
+    status: 'ok',
+    webAppUrl: getWebAppUrl(),
+    spreadsheetUrl: sheets.spreadsheet.getUrl(),
+    menuSheetUrl: sheets.spreadsheet.getUrl() + '#gid=' + sheets.menuSheet.getSheetId(),
+    occupiedTables: tables.filter(function (t) {
+      return t.status !== TABLE_STATUS.AVAILABLE;
+    }).map(function (t) {
+      return t.name;
+    }),
+    tables: tables,
+    appSettings: appSettings,
+    supportsSettingsSync: true,
+    supportsTablesSync: true,
+    stockAlerts: stockAlerts,
+    stockItems: stockItems,
+    orderStatuses: orderStatuses,
+    lowStockCount: stockAlerts.filter(function (a) { return !a.outOfStock; }).length,
+    outOfStockCount: stockAlerts.filter(function (a) { return a.outOfStock; }).length,
+    menuEmpty: sheets.menuSheet.getLastRow() <= 1,
+    timezone: CONFIG.TIMEZONE,
+    serverTime: Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm:ss')
+  };
+}
+
+/**
+ * ອ່ານການຕັ້ງຄ່າຮ້ານຈາກ Sheet "Settings"
+ */
+function readAppSettings(settingsSheet) {
+  var out = {};
+  if (!settingsSheet) return out;
+  var lastRow = settingsSheet.getLastRow();
+  if (lastRow < 2) return out;
+  var values = settingsSheet.getRange(2, 1, lastRow - 1, 2).getValues();
+  for (var i = 0; i < values.length; i++) {
+    var key = String(values[i][0] || '').trim();
+    if (!key) continue;
+    out[key] = values[i][1] === null || values[i][1] === undefined ? '' : String(values[i][1]);
+  }
+  return out;
+}
+
+/**
+ * ບັນທຶກການຕັ້ງຄ່າຮ້ານລົງ Sheet "Settings" (ຊື່ຮ້ານ, ໂລໂກ, ຄຳຂວັນ, WhatsApp, OnePay QR)
+ */
+function saveAppSettings(payload) {
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+    payload = payload || {};
+    var sheets = initializeSheetsIfNeeded();
+    var sheet = sheets.settingsSheet;
+    var allowedKeys = [
+      'restaurantName',
+      'heroTagline',
+      'logoUrl',
+      'whatsappNumber',
+      'onepayQrUrl',
+      'onepayQrText',
+      'onepayAccountName',
+      'themePreset',
+      'themeAccentColor',
+      'themeBgColor'
+    ];
+    var existing = readAppSettings(sheet);
+
+    for (var i = 0; i < allowedKeys.length; i++) {
+      var k = allowedKeys[i];
+      if (Object.prototype.hasOwnProperty.call(payload, k)) {
+        var val = String(payload[k] === null || payload[k] === undefined ? '' : payload[k]);
+        if (val.length > 48000) {
+          return { status: 'error', message: 'ຂະໜາດຮູບ ຫຼື ຂໍ້ມູນໃຫຍ່ເກີນໄປ (ສູງສຸດ 48KB)' };
+        }
+        existing[k] = val;
+      }
+    }
+
+    var rows = [];
+    for (var j = 0; j < allowedKeys.length; j++) {
+      var key = allowedKeys[j];
+      if (Object.prototype.hasOwnProperty.call(existing, key)) {
+        rows.push([key, existing[key]]);
+      }
+    }
+
+    var lastRow = sheet.getLastRow();
+    if (lastRow >= 2) {
+      sheet.getRange(2, 1, lastRow - 1, 2).clearContent();
+    }
+    if (rows.length > 0) {
+      sheet.getRange(2, 1, rows.length, 2).setValues(rows);
+    }
+
+    return { status: 'success', appSettings: existing };
+  } catch (err) {
+    return { status: 'error', message: err.toString() };
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
+ * ບັນທຶກລາຍການໂຕະ (ເພີ່ມ / ແກ້ໄຂເບີໂຕະ / ລົບ) ລົງ Sheet "Tables_20"
+ * ຮັກສາສະຖານະການໃຊ້ງານ ແລະ ຍອດບິນເດີມຂອງໂຕະທີ່ຍັງຢູ່
+ */
+function saveTablesConfig(payload) {
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+    payload = payload || {};
+    var incoming = Array.isArray(payload.tables) ? payload.tables : [];
+    if (incoming.length === 0) {
+      return { status: 'error', message: 'ຕ້ອງມີຢ່າງໜ້ອຍ 1 ໂຕະ' };
+    }
+
+    var sheets = initializeSheetsIfNeeded();
+    var tablesSheet = sheets.tablesSheet;
+    var existingTables = readTables(tablesSheet);
+    var byName = {};
+    var byCode = {};
+    for (var e = 0; e < existingTables.length; e++) {
+      var ex = existingTables[e];
+      if (ex.name) byName[ex.name] = ex;
+      if (ex.code) byCode[ex.code] = ex;
+    }
+
+    var newRows = [];
+    for (var i = 0; i < incoming.length; i++) {
+      var t = incoming[i] || {};
+      var code = String(t.code || '').trim() || ('T' + (i + 1 < 10 ? '0' : '') + (i + 1));
+      var name = String(t.name || '').trim() || ('ໂຕະ ' + (i + 1 < 10 ? '0' : '') + (i + 1));
+      var seats = Math.max(1, Number(t.seats) || 4);
+      var prev = (t.prevName && byName[String(t.prevName).trim()]) ||
+                 byName[name] ||
+                 (t.prevCode && byCode[String(t.prevCode).trim()]) ||
+                 byCode[code] ||
+                 null;
+
+      var rowNum = i + 2;
+      var sumFormula = '=SUMIF(' + CONFIG.ORDERS_SHEET_NAME + '!$C$2:$C, B' + rowNum + ', ' + CONFIG.ORDERS_SHEET_NAME + '!$G$2:$G)';
+      newRows.push([
+        code,
+        name,
+        seats,
+        prev ? prev.status : TABLE_STATUS.AVAILABLE,
+        prev ? prev.lastOrderId : '-',
+        prev ? prev.lastOrderTime : '-',
+        sumFormula,
+        prev ? prev.openTime : '-',
+        prev ? prev.closeTime : '-',
+        prev ? (Number(prev.currentTotal) || 0) : 0
+      ]);
+    }
+
+    var prevLastRow = tablesSheet.getLastRow();
+    if (prevLastRow >= 2) {
+      tablesSheet.getRange(2, 1, prevLastRow - 1, TABLE_HEADERS.length).clearContent();
+      tablesSheet.getRange(2, 4, prevLastRow - 1, 1).clearDataValidations();
+    }
+
+    tablesSheet.getRange(2, 1, newRows.length, TABLE_HEADERS.length).setValues(newRows);
+    tablesSheet.getRange(2, 7, newRows.length, 1).setNumberFormat('#,##0 "₭"');
+    tablesSheet.getRange(2, 10, newRows.length, 1).setNumberFormat('#,##0 "₭"');
+    tablesSheet.getRange(2, 1, newRows.length, 1).setHorizontalAlignment('center');
+    tablesSheet.getRange(2, 3, newRows.length, 1).setHorizontalAlignment('center');
+    applyTableStatusValidation(tablesSheet.getRange('D2:D' + (newRows.length + 1)));
+
+    return {
+      status: 'success',
+      tables: readTables(tablesSheet)
+    };
+  } catch (err) {
+    return { status: 'error', message: err.toString() };
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
+ * ຂໍ້ມູນສຳລັບໜ້າຈໍຄົວ (ອໍເດີ້ຫຼ້າສຸດ + ສະຖານະໂຕະ)
+ */
+function getKitchenData() {
+  var sheets = initializeSheetsIfNeeded();
+  return {
+    status: 'ok',
+    serverTime: Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm:ss'),
+    orders: readOrders(sheets.ordersSheet, 200),
+    tables: readTables(sheets.tablesSheet)
+  };
+}
+
+/**
+ * ອ່ານອໍເດີ້ຫຼ້າສຸດ (ໃໝ່ສຸດຢູ່ຫົວ)
+ */
+function readOrders(ordersSheet, limit) {
+  var lastRow = ordersSheet.getLastRow();
+  if (lastRow < 2) return [];
+
+  var maxRows = limit || 100;
+  var startRow = Math.max(2, lastRow - maxRows + 1);
+  var values = ordersSheet.getRange(startRow, 1, lastRow - startRow + 1, ORDER_HEADERS.length).getValues();
+  var orders = [];
+
+  for (var i = 0; i < values.length; i++) {
+    var row = values[i];
+    var orderId = String(row[0] || '').trim();
+    if (!orderId) continue;
+    orders.push({
+      orderId: orderId,
+      timestamp: formatSheetValue(row[1]),
+      tableName: String(row[2] || ''),
+      customerName: String(row[3] || ''),
+      itemsSummary: String(row[4] || ''),
+      totalQty: Number(row[5]) || 0,
+      totalAmount: Number(row[6]) || 0,
+      orderNote: String(row[7] || ''),
+      channel: String(row[8] || ''),
+      status: String(row[9] || ORDER_STATUS.PENDING)
+    });
+  }
+
+  orders.reverse();
+  return orders;
+}
+
+/**
+ * ປ່ຽນສະຖານະອໍເດີ້ (Pending → Cooking → Served → Paid / Cancelled)
+ */
+function updateOrderStatus(orderId, newStatus) {
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+
+    if (!orderId) return { status: 'error', message: 'missing orderId' };
+    if (ORDER_STATUS_LIST.indexOf(newStatus) === -1) {
+      return { status: 'error', message: 'invalid status: ' + newStatus };
+    }
+
+    var sheets = initializeSheetsIfNeeded();
+    var sheet = sheets.ordersSheet;
+    var lastRow = sheet.getLastRow();
+    if (lastRow < 2) return { status: 'error', message: 'no orders' };
+
+    var ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (var i = ids.length - 1; i >= 0; i--) {
+      if (String(ids[i][0]).trim() === String(orderId).trim()) {
+        sheet.getRange(i + 2, 10).setValue(newStatus);
+        return { status: 'success', orderId: orderId, newStatus: newStatus };
+      }
+    }
+
+    return { status: 'error', message: 'order not found: ' + orderId };
+  } catch (err) {
+    return { status: 'error', message: err.toString() };
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
+ * ປິດບິນ / ຄືນໂຕະ
+ * - ປ່ຽນສະຖານະອໍເດີ້ທີ່ຍັງເປີດຢູ່ຂອງໂຕະນັ້ນ ເປັນ "ຊຳລະເງິນແລ້ວ (Paid)"
+ * - ຕັ້ງໂຕະກັບເປັນ "ວ່າງ (Available)"
+ * - ລ້າງຍອດບິນປັດຈຸບັນ (K) ແລະ ບັນທຶກເວລາປິດໂຕະ
+ */
+function closeTableBill(tableName, markPaid) {
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+
+    if (!tableName) return { status: 'error', message: 'missing tableName' };
+
+    var sheets = initializeSheetsIfNeeded();
+    var now = new Date();
+    var timestamp = Utilities.formatDate(now, CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm:ss');
+
+    var paidOrders = 0;
+    if (markPaid !== false) {
+      paidOrders = markTableOrdersPaid(sheets.ordersSheet, tableName);
+    }
+
+    var rowIndex = findTableRow(sheets.tablesSheet, tableName);
+    if (!rowIndex) return { status: 'error', message: 'table not found: ' + tableName };
+
+    var row = sheets.tablesSheet.getRange(rowIndex, 1, 1, TABLE_HEADERS.length).getValues()[0];
+    var openTime = formatSheetValue(row[7]);
+    var closedTotal = Number(row[9]) || 0;
+
+    sheets.tablesSheet.getRange(rowIndex, 4, 1, 3).setValues([[
+      TABLE_STATUS.AVAILABLE,
+      '-',
+      '-'
+    ]]);
+    sheets.tablesSheet.getRange(rowIndex, 8, 1, 3).setValues([[
+      openTime,
+      timestamp,
+      0
+    ]]);
+    sheets.tablesSheet.getRange(rowIndex, 10).setNumberFormat('#,##0 "₭"');
+
+    return {
+      status: 'success',
+      tableName: tableName,
+      openTime: openTime,
+      closedTime: timestamp,
+      closedTotal: closedTotal,
+      paidOrders: paidOrders
+    };
+  } catch (err) {
+    return { status: 'error', message: err.toString() };
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
+ * ແປງຄ່າ list (array ຫຼື string ຄັ່ນດ້ວຍ comma) ໃຫ້ເປັນ array ຂອງ string
+ */
+function normalizeStringList(value) {
+  if (!value) return [];
+  var arr = Array.isArray(value) ? value : String(value).split(',');
+  var out = [];
+  for (var i = 0; i < arr.length; i++) {
+    var s = String(arr[i] || '').trim();
+    if (s && out.indexOf(s) === -1) out.push(s);
+  }
+  return out;
+}
+
+/**
+ * ດຶງລາຍລະອຽດບິນຂອງໂຕະ (ອໍເດີ້ທີ່ຍັງບໍ່ຊຳລະ) ສຳລັບໜ້າຊຳລະເງິນ
+ */
+function getTableBill(tableNames) {
+  var names = normalizeStringList(tableNames);
+  if (!names.length) return { status: 'error', message: 'missing tableName' };
+
+  var sheets = initializeSheetsIfNeeded();
+  var tables = readTables(sheets.tablesSheet).filter(function (t) {
+    return names.indexOf(t.name) !== -1;
+  });
+
+  var allOrders = readOrders(sheets.ordersSheet, 1000);
+  var openStatuses = [ORDER_STATUS.PENDING, ORDER_STATUS.COOKING, ORDER_STATUS.SERVED];
+  var orders = allOrders.filter(function (o) {
+    return names.indexOf(o.tableName) !== -1 && openStatuses.indexOf(o.status) !== -1;
+  });
+
+  var subtotal = 0;
+  var totalQty = 0;
+  for (var i = 0; i < orders.length; i++) {
+    subtotal += Number(orders[i].totalAmount) || 0;
+    totalQty += Number(orders[i].totalQty) || 0;
+  }
+
+  var openTime = '-';
+  for (var t = 0; t < tables.length; t++) {
+    if (openTime === '-' && tables[t].openTime && tables[t].openTime !== '-') {
+      openTime = tables[t].openTime;
+    }
+  }
+
+  return {
+    status: 'ok',
+    tableNames: names,
+    tables: tables,
+    openTime: openTime,
+    orders: orders,
+    subtotal: subtotal,
+    totalQty: totalQty,
+    count: orders.length,
+    serverTime: Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm:ss')
+  };
+}
+
+/**
+ * ຊຳລະເງິນ / ປິດບິນ
+ * - ຮອງຮັບຫຼາຍໂຕະ (ລວມບິນ) ແລະ ເລືອກບາງອໍເດີ້ (ແຍກບິນ)
+ * - ສ່ວນຫຼຸດ (amount/percent), ຄ່າບໍລິການ, VAT
+ * - ບັນທຶກລົງ Sheet Payments
+ */
+function payTableBill(payload) {
+  payload = payload || {};
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+
+    var tableNames = normalizeStringList(payload.tableNames || payload.tableName);
+    if (!tableNames.length) return { status: 'error', message: 'missing tableName' };
+
+    var method = String(payload.method || PAYMENT_METHODS[0]);
+    if (PAYMENT_METHODS.indexOf(method) === -1) method = PAYMENT_METHODS[0];
+
+    var sheets = initializeSheetsIfNeeded();
+    var ordersSheet = sheets.ordersSheet;
+    var lastRow = ordersSheet.getLastRow();
+    if (lastRow < 2) return { status: 'error', message: 'no orders' };
+
+    var values = ordersSheet.getRange(2, 1, lastRow - 1, ORDER_HEADERS.length).getValues();
+    var openStatuses = [ORDER_STATUS.PENDING, ORDER_STATUS.COOKING, ORDER_STATUS.SERVED];
+    var requestedIds = normalizeStringList(payload.orderIds);
+    var selected = [];
+    var allOpenForTables = [];
+
+    for (var i = 0; i < values.length; i++) {
+      var rowTable = String(values[i][2] || '').trim();
+      if (tableNames.indexOf(rowTable) === -1) continue;
+      var st = String(values[i][9] || '').trim();
+      if (openStatuses.indexOf(st) === -1) continue;
+
+      allOpenForTables.push(i);
+      if (requestedIds.length && requestedIds.indexOf(String(values[i][0]).trim()) === -1) continue;
+      selected.push(i);
+    }
+
+    if (!selected.length) {
+      return { status: 'error', message: 'ບໍ່ມີອໍເດີ້ທີ່ເລືອກໃຫ້ຊຳລະ' };
+    }
+
+    var subtotal = 0;
+    var orderIds = [];
+    for (var s = 0; s < selected.length; s++) {
+      subtotal += Number(values[selected[s]][6]) || 0;
+      orderIds.push(String(values[selected[s]][0]).trim());
+    }
+
+    var discountType = payload.discountType === 'percent' ? 'percent' : 'amount';
+    var discountInput = Math.max(0, Number(payload.discountValue) || 0);
+    var discount = discountType === 'percent' ? subtotal * discountInput / 100 : discountInput;
+    discount = Math.min(discount, subtotal);
+
+    var includeService = payload.includeService !== false;
+    var serviceRate = Number(payload.serviceRate);
+    if (isNaN(serviceRate) || serviceRate < 0) serviceRate = 10;
+    var includeVat = payload.includeVat !== false;
+    var vatRate = Number(payload.vatRate);
+    if (isNaN(vatRate) || vatRate < 0) vatRate = 10;
+
+    var afterDiscount = subtotal - discount;
+    var service = includeService ? afterDiscount * serviceRate / 100 : 0;
+    var vat = includeVat ? (afterDiscount + service) * vatRate / 100 : 0;
+    var grandTotal = Math.round(afterDiscount + service + vat);
+
+    // ປ່ຽນສະຖານະອໍເດີ້ທີ່ເລືອກເປັນ "ຊຳລະເງິນແລ້ວ"
+    for (var p = 0; p < selected.length; p++) {
+      values[selected[p]][9] = ORDER_STATUS.PAID;
+    }
+    var statusColumn = values.map(function (row) { return [row[9]]; });
+    ordersSheet.getRange(2, 10, statusColumn.length, 1).setValues(statusColumn);
+
+    // ບັນທຶກການຊຳລະລົງ Sheet Payments
+    var now = new Date();
+    var timestamp = Utilities.formatDate(now, CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm:ss');
+    var billId = 'BILL-' + Utilities.formatDate(now, CONFIG.TIMEZONE, 'yyyyMMdd-HHmmss') + '-' + Math.floor(Math.random() * 900 + 100);
+
+    sheets.paymentsSheet.appendRow([
+      billId,
+      timestamp,
+      tableNames.join(', '),
+      orderIds.join(', '),
+      subtotal,
+      discount,
+      service,
+      vat,
+      grandTotal,
+      method,
+      String(payload.cashier || 'Web App'),
+      String(payload.note || '-')
+    ]);
+    var lastPayRow = sheets.paymentsSheet.getLastRow();
+    sheets.paymentsSheet.getRange(lastPayRow, 5, 1, 5).setNumberFormat('#,##0 "₭"');
+
+    // ອັບເດດສະຖານະໂຕະ: ຖ້າຍັງມີອໍເດີ້ຄ້າງ → ຄິດໄລ່ຍອດທີ່ຍັງເຫຼືອ
+    var remainingByTable = {};
+    for (var r = 0; r < tableNames.length; r++) remainingByTable[tableNames[r]] = 0;
+
+    for (var v = 0; v < values.length; v++) {
+      var vTable = String(values[v][2] || '').trim();
+      if (tableNames.indexOf(vTable) === -1) continue;
+      var vStatus = String(values[v][9] || '').trim();
+      if (openStatuses.indexOf(vStatus) === -1) continue;
+      remainingByTable[vTable] += Number(values[v][6]) || 0;
+    }
+
+    var closedTables = [];
+    var remainingTables = [];
+    var closedTotals = {};
+
+    for (var n = 0; n < tableNames.length; n++) {
+      var tableName = tableNames[n];
+      var rowIndex = findTableRow(sheets.tablesSheet, tableName);
+      if (!rowIndex) continue;
+
+      var tableRow = sheets.tablesSheet.getRange(rowIndex, 1, 1, TABLE_HEADERS.length).getValues()[0];
+      var openTime = formatSheetValue(tableRow[7]);
+      var remaining = remainingByTable[tableName] || 0;
+
+      if (remaining > 0) {
+        sheets.tablesSheet.getRange(rowIndex, 4, 1, 3).setValues([[
+          TABLE_STATUS.OCCUPIED,
+          orderIds.join(', '),
+          timestamp
+        ]]);
+        sheets.tablesSheet.getRange(rowIndex, 8, 1, 3).setValues([[
+          openTime,
+          '-',
+          remaining
+        ]]);
+        remainingTables.push({ tableName: tableName, remaining: remaining });
+      } else {
+        var currentTotal = Number(tableRow[9]) || 0;
+        closedTotals[tableName] = currentTotal;
+        sheets.tablesSheet.getRange(rowIndex, 4, 1, 3).setValues([[
+          TABLE_STATUS.AVAILABLE,
+          '-',
+          '-'
+        ]]);
+        sheets.tablesSheet.getRange(rowIndex, 8, 1, 3).setValues([[
+          openTime,
+          timestamp,
+          0
+        ]]);
+        closedTables.push(tableName);
+      }
+      sheets.tablesSheet.getRange(rowIndex, 10).setNumberFormat('#,##0 "₭"');
+    }
+
+    return {
+      status: 'success',
+      billId: billId,
+      tables: tableNames,
+      closedTables: closedTables,
+      remainingTables: remainingTables,
+      orderIds: orderIds,
+      subtotal: subtotal,
+      discount: discount,
+      service: Math.round(service),
+      vat: Math.round(vat),
+      grandTotal: grandTotal,
+      method: method,
+      paidAt: timestamp,
+      closedTotals: closedTotals
+    };
+  } catch (err) {
+    return { status: 'error', message: err.toString() };
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
+ * ສະຖານະອໍເດີ້ຫຼາຍລາຍການ (ສຳລັບ polling ຈາກໂທລະສັບລູກຄ້າ)
+ */
+function readOrderStatusesMap(ordersSheet, ids) {
+  var result = {};
+  if (!ordersSheet || !Array.isArray(ids) || !ids.length) return result;
+
+  var lastRow = ordersSheet.getLastRow();
+  if (lastRow < 2) return result;
+
+  var startRow = Math.max(2, lastRow - 999);
+  var values = ordersSheet.getRange(startRow, 1, lastRow - startRow + 1, ORDER_HEADERS.length).getValues();
+
+  for (var i = values.length - 1; i >= 0; i--) {
+    var orderId = String(values[i][0] || '').trim();
+    if (ids.indexOf(orderId) === -1 || result[orderId]) continue;
+    result[orderId] = {
+      orderId: orderId,
+      status: String(values[i][9] || ORDER_STATUS.PENDING),
+      tableName: String(values[i][2] || ''),
+      totalAmount: Number(values[i][6]) || 0,
+      timestamp: formatSheetValue(values[i][1])
+    };
+  }
+  return result;
+}
+
+function getOrderStatuses(orderIds) {
+  var ids = normalizeStringList(orderIds);
+  if (!ids.length) return { status: 'ok', orders: {} };
+
+  var sheets = initializeSheetsIfNeeded();
+  return {
+    status: 'ok',
+    orders: readOrderStatusesMap(sheets.ordersSheet, ids),
+    serverTime: Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm:ss')
+  };
+}
+
+/**
+ * ຊ່ວຍແປງວັນທີໃນ Sheet ໃຫ້ເປັນ key ຮູບແບບ yyyy-MM-dd ແລະ ຊົ່ວໂມງ
+ */
+function parseOrderDateParts(value) {
+  var key = '';
+  var hour = -1;
+  var ms = 0;
+
+  if (Object.prototype.toString.call(value) === '[object Date]') {
+    key = Utilities.formatDate(value, CONFIG.TIMEZONE, 'yyyy-MM-dd');
+    hour = Number(Utilities.formatDate(value, CONFIG.TIMEZONE, 'HH'));
+  } else {
+    var text = String(value || '').trim();
+    var m = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+    if (!m) return { key: '', hour: -1, ms: 0 };
+    key = m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+    hour = m[4] !== undefined ? Number(m[4]) : -1;
+  }
+
+  var parts = key.split('-');
+  if (parts.length === 3) {
+    ms = Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+  }
+  return { key: key, hour: hour, ms: ms };
+}
+
+function dateKeyToUtcMs(key) {
+  var p = String(key || '').split('-');
+  if (p.length !== 3) return 0;
+  return Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+}
+
+function utcMsToDateKey(ms) {
+  var d = new Date(ms);
+  return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2);
+}
+
+/**
+ * ລາຍງານຍອດຂາຍ: ວັນ / ອາທິດ / ເດືອນ
+ * ພ້ອມ Top 10, ຊົ່ວໂມງຄົນເຂົ້າຫຼາຍ ແລະ ຍອດຕາມວິທີຊຳລະ
+ */
+function getReportData(period) {
+  period = period === 'week' || period === 'month' ? period : 'day';
+
+  var sheets = initializeSheetsIfNeeded();
+  var nowKey = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM-dd');
+  var todayMs = dateKeyToUtcMs(nowKey);
+  var todayDate = new Date(todayMs);
+  var dayOfWeek = (todayDate.getUTCDay() + 6) % 7; // 0 = ຈັນ
+  var weekStartMs = todayMs - dayOfWeek * 86400000;
+  var monthStartMs = Date.UTC(todayDate.getUTCFullYear(), todayDate.getUTCMonth(), 1);
+  var beforeWeekStartMs = weekStartMs - 7 * 86400000;
+  var beforeMonthStartMs = Date.UTC(todayDate.getUTCFullYear(), todayDate.getUTCMonth() - 1, 1);
+
+  var ordersSheet = sheets.ordersSheet;
+  var lastRow = ordersSheet.getLastRow();
+  var orders = [];
+
+  if (lastRow >= 2) {
+    var values = ordersSheet.getRange(2, 1, lastRow - 1, ORDER_HEADERS.length).getValues();
+    for (var i = 0; i < values.length; i++) {
+      var orderId = String(values[i][0] || '').trim();
+      if (!orderId) continue;
+      var status = String(values[i][9] || '').trim();
+      var channel = String(values[i][8] || '').trim();
+      var tableName = String(values[i][2] || '').trim();
+      if (status === ORDER_STATUS.CANCELLED) continue;
+      if (channel.indexOf('Connection Test') !== -1) continue;
+      if (tableName === 'ໂຕະທົດສອບ') continue;
+
+      var parts = parseOrderDateParts(values[i][1]);
+      if (!parts.key) continue;
+
+      orders.push({
+        orderId: orderId,
+        key: parts.key,
+        ms: parts.ms,
+        hour: parts.hour,
+        tableName: tableName,
+        totalQty: Number(values[i][5]) || 0,
+        totalAmount: Number(values[i][6]) || 0,
+        status: status
+      });
+    }
+  }
+
+  var inPeriod = function (o) {
+    if (period === 'day') return o.key === nowKey;
+    if (period === 'week') return o.ms >= weekStartMs && o.ms <= todayMs;
+    return o.ms >= monthStartMs && o.ms <= todayMs;
+  };
+
+  var totals = { sales: 0, orders: 0, qty: 0, avg: 0 };
+  var byDayMap = {};
+  var byHour = [];
+  var hour = 0;
+  for (hour = 0; hour < 24; hour++) byHour.push({ hour: hour, orders: 0, sales: 0 });
+
+  var orderIdSet = {};
+  var quick = { day: 0, week: 0, month: 0, prevWeek: 0, prevMonth: 0 };
+
+  for (var o = 0; o < orders.length; o++) {
+    var ord = orders[o];
+
+    // ສະຫຼຸບດ່ວນ
+    if (ord.key === nowKey) quick.day += ord.totalAmount;
+    if (ord.ms >= weekStartMs && ord.ms <= todayMs) quick.week += ord.totalAmount;
+    if (ord.ms >= monthStartMs && ord.ms <= todayMs) quick.month += ord.totalAmount;
+    if (ord.ms >= beforeWeekStartMs && ord.ms < weekStartMs) quick.prevWeek += ord.totalAmount;
+    if (ord.ms >= beforeMonthStartMs && ord.ms < monthStartMs) quick.prevMonth += ord.totalAmount;
+
+    if (!inPeriod(ord)) continue;
+
+    totals.sales += ord.totalAmount;
+    totals.orders++;
+    totals.qty += ord.totalQty;
+    orderIdSet[ord.orderId] = true;
+
+    if (!byDayMap[ord.key]) byDayMap[ord.key] = { date: ord.key, orders: 0, sales: 0, qty: 0 };
+    byDayMap[ord.key].orders++;
+    byDayMap[ord.key].sales += ord.totalAmount;
+    byDayMap[ord.key].qty += ord.totalQty;
+
+    if (ord.hour >= 0 && ord.hour < 24) {
+      byHour[ord.hour].orders++;
+      byHour[ord.hour].sales += ord.totalAmount;
+    }
+  }
+
+  totals.avg = totals.orders > 0 ? Math.round(totals.sales / totals.orders) : 0;
+
+  // Top 10 ເມນູຈາກ Order_Details
+  var topMap = {};
+  var detailsLast = sheets.detailsSheet.getLastRow();
+  if (detailsLast >= 2) {
+    var detailValues = sheets.detailsSheet.getRange(2, 1, detailsLast - 1, 9).getValues();
+    for (var d = 0; d < detailValues.length; d++) {
+      var detailOrderId = String(detailValues[d][0] || '').trim();
+      if (!orderIdSet[detailOrderId]) continue;
+      var itemName = String(detailValues[d][3] || '').trim() || '-';
+      if (!topMap[itemName]) topMap[itemName] = { name: itemName, qty: 0, sales: 0 };
+      topMap[itemName].qty += Number(detailValues[d][6]) || 0;
+      topMap[itemName].sales += Number(detailValues[d][8]) || 0;
+    }
+  }
+
+  var topItems = [];
+  for (var itemKey in topMap) {
+    if (Object.prototype.hasOwnProperty.call(topMap, itemKey)) topItems.push(topMap[itemKey]);
+  }
+  topItems.sort(function (a, b) { return b.qty - a.qty; });
+  topItems = topItems.slice(0, 10);
+
+  // ຍອດຕາມວິທີຊຳລະຈາກ Sheet Payments
+  var methodMap = {};
+  var payLast = sheets.paymentsSheet.getLastRow();
+  if (payLast >= 2) {
+    var payValues = sheets.paymentsSheet.getRange(2, 1, payLast - 1, PAYMENT_HEADERS.length).getValues();
+    for (var py = 0; py < payValues.length; py++) {
+      var payParts = parseOrderDateParts(payValues[py][1]);
+      var payInPeriod = false;
+      if (period === 'day') payInPeriod = payParts.key === nowKey;
+      else if (period === 'week') payInPeriod = payParts.ms >= weekStartMs && payParts.ms <= todayMs;
+      else payInPeriod = payParts.ms >= monthStartMs && payParts.ms <= todayMs;
+      if (!payInPeriod) continue;
+
+      var payMethod = String(payValues[py][9] || '').trim() || '-';
+      if (!methodMap[payMethod]) methodMap[payMethod] = { method: payMethod, bills: 0, sales: 0 };
+      methodMap[payMethod].bills++;
+      methodMap[payMethod].sales += Number(payValues[py][8]) || 0;
+    }
+  }
+
+  var methodList = [];
+  for (var mKey in methodMap) {
+    if (Object.prototype.hasOwnProperty.call(methodMap, mKey)) methodList.push(methodMap[mKey]);
+  }
+  methodList.sort(function (a, b) { return b.sales - a.sales; });
+
+  var byDay = [];
+  for (var dayKey in byDayMap) {
+    if (Object.prototype.hasOwnProperty.call(byDayMap, dayKey)) byDay.push(byDayMap[dayKey]);
+  }
+  byDay.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+
+  return {
+    status: 'ok',
+    period: period,
+    fromKey: period === 'day' ? nowKey : (period === 'week' ? utcMsToDateKey(weekStartMs) : utcMsToDateKey(monthStartMs)),
+    toKey: nowKey,
+    totals: totals,
+    quick: quick,
+    byDay: byDay,
+    byHour: byHour,
+    byMethod: methodList,
+    topItems: topItems,
+    serverTime: Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm:ss')
+  };
+}
+
+/**
+ * ປ່ຽນອໍເດີ້ທີ່ຍັງເປີດຢູ່ຂອງໂຕະໜຶ່ງ ໃຫ້ເປັນ "ຊຳລະເງິນແລ້ວ"
+ */
+function markTableOrdersPaid(ordersSheet, tableName) {
+  var lastRow = ordersSheet.getLastRow();
+  if (lastRow < 2) return 0;
+
+  var values = ordersSheet.getRange(2, 1, lastRow - 1, ORDER_HEADERS.length).getValues();
+  var count = 0;
+
+  for (var i = 0; i < values.length; i++) {
+    if (String(values[i][2]).trim() !== String(tableName).trim()) continue;
+    var st = String(values[i][9] || '').trim();
+    if (st === ORDER_STATUS.PENDING || st === ORDER_STATUS.COOKING || st === ORDER_STATUS.SERVED) {
+      values[i][9] = ORDER_STATUS.PAID;
+      count++;
+    }
+  }
+
+  if (count > 0) {
+    var statusColumn = values.map(function (row) { return [row[9]]; });
+    ordersSheet.getRange(2, 10, statusColumn.length, 1).setValues(statusColumn);
+  }
+
+  return count;
+}
+
+/**
+ * ດຶງເມນູຈາກ Sheet "Menu" (ສະເພາະທີ່ຍັງເປີດຂາຍ)
+ */
+function getMenuFromSheet() {
+  var sheets = initializeSheetsIfNeeded();
+  var sheet = sheets.menuSheet;
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { status: 'ok', items: [], empty: true };
+
+  var values = sheet.getRange(2, 1, lastRow - 1, MENU_HEADERS.length).getValues();
+  var items = [];
+
+  for (var i = 0; i < values.length; i++) {
+    var row = values[i];
+    var name = String(row[1] || '').trim();
+    if (!name) continue;
+
+    var statusText = String(row[9] || '').trim();
+    var lower = statusText.toLowerCase();
+    if (statusText.indexOf('ປິດ') !== -1 || statusText.indexOf('ໝົດ') !== -1 ||
+        lower.indexOf('closed') !== -1 || lower.indexOf('sold') !== -1) {
+      continue; // ປິດຂາຍ / ໝົດ ແລ້ວ ບໍ່ສະແດງ
+    }
+
+    var stockRaw = row[10];
+    var hasStock = !(stockRaw === '' || stockRaw === null || stockRaw === undefined);
+    var stock = hasStock ? (Number(stockRaw) || 0) : null;
+    var threshold = Number(row[11]) || 0;
+    if (hasStock && stock <= 0) continue; // ສະຕັອກໝົດ ບໍ່ສະແດງ
+
+    var id = parseInt(row[0], 10);
+    items.push({
+      id: isNaN(id) ? (i + 1) : id,
+      cat: String(row[3] || 'larb').trim() || 'larb',
+      name: name,
+      en: String(row[2] || ''),
+      price: Number(row[4]) || 0,
+      desc: String(row[5] || ''),
+      image: String(row[6] || ''),
+      popular: toBoolean(row[7]),
+      spicy: toBoolean(row[8]),
+      stock: stock,
+      lowStockThreshold: threshold,
+      lowStock: hasStock && stock <= threshold
+    });
+  }
+
+  return { status: 'ok', items: items, empty: lastRow < 2 };
+}
+
+/**
+ * ໃສ່ເມນູເບື້ອງຕົ້ນລົງ Sheet "Menu" (ເຮັດຄັ້ງດຽວ ເມື່ອ Sheet ຍັງຫວ່າງ)
+ */
+function seedMenuSheet(items) {
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+
+    if (!Array.isArray(items) || items.length === 0) {
+      return { status: 'error', message: 'no items to seed' };
+    }
+
+    var sheets = initializeSheetsIfNeeded();
+    var sheet = sheets.menuSheet;
+    if (sheet.getLastRow() > 1) {
+      return { status: 'ok', seeded: false, message: 'Menu already has data' };
+    }
+
+    var rows = [];
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i] || {};
+      rows.push([
+        Number(it.id) || (i + 1),
+        String(it.name || ''),
+        String(it.en || ''),
+        String(it.cat || 'larb'),
+        Number(it.price) || 0,
+        String(it.desc || ''),
+        String(it.image || ''),
+        it.popular === true,
+        it.spicy === true,
+        'ຂາຍຢູ່',
+        '',
+        5,
+        true
+      ]);
+    }
+
+    sheet.getRange(2, 1, rows.length, MENU_HEADERS.length).setValues(rows);
+    sheet.getRange(2, 5, rows.length, 1).setNumberFormat('#,##0 "₭"');
+    sheet.getRange(2, 11, rows.length, 2).setNumberFormat('#,##0');
+
+    return { status: 'success', seeded: true, count: rows.length };
+  } catch (err) {
+    return { status: 'error', message: err.toString() };
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
+ * ແປງຄ່າ boolean ຈາກ Sheet (TRUE/FALSE, 1/0, ແມ່ນ/ບໍ່)
+ */
+function toBoolean(value) {
+  if (value === true) return true;
+  if (value === false || value === null || value === undefined) return false;
+  var s = String(value).trim().toLowerCase();
+  return s === 'true' || s === '1' || s === 'yes' || s === '✓' || s === 'ແມ່ນ' || s === 'ແນະນຳ' || s === 'ເຜັດ';
+}
