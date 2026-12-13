@@ -354,10 +354,10 @@
       <div class="px-5 py-4 border-b border-stone-800 flex items-center justify-between gap-2">
         <div>
           <h3 id="tableModalTitle" class="text-lg sm:text-xl font-bold text-gold-300">ເລືອກໂຕະນັ່ງ (ທັງໝົດ 20 ໂຕະ)</h3>
-          <p class="text-xs text-stone-400 mt-0.5">ກົດເລືອກໂຕະ ຫຼື ເປີດໂໝດລວມບິນເພື່ອຊຳລະຫຼາຍໂຕະພ້ອມກັນ</p>
+          <p id="tableModalSubtitle" class="text-xs text-stone-400 mt-0.5">ກົດເລືອກໂຕະທີ່ທ່ານນັ່ງເພື່ອສັ່ງອາຫານ</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button id="combineToggleBtn" onclick="toggleCombineMode()" class="px-3 py-2 rounded-xl bg-obsidian-800 hover:bg-obsidian-700 border border-gold-500/35 text-gold-300 text-xs font-semibold transition">🔗 ລວມບິນ</button>
+          <button id="combineToggleBtn" onclick="toggleCombineMode()" class="hidden px-3 py-2 rounded-xl bg-obsidian-800 hover:bg-obsidian-700 border border-gold-500/35 text-gold-300 text-xs font-semibold transition">🔗 ລວມບິນ</button>
           <button onclick="closeModal('tableModal')" class="p-2 rounded-xl bg-obsidian-800 hover:bg-obsidian-700 text-stone-400 hover:text-white transition">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
@@ -2220,6 +2220,16 @@
     }
 
     function renderTablesModal() {
+      if (!adminAuthed) {
+        combineMode = false;
+        combineSelection.clear();
+      }
+      const subtitleEl = document.getElementById('tableModalSubtitle');
+      if (subtitleEl) {
+        subtitleEl.textContent = adminAuthed
+          ? 'ກົດເລືອກໂຕະ ຫຼື ເປີດໂໝດລວມບິນເພື່ອຊຳລະຫຼາຍໂຕະພ້ອມກັນ'
+          : 'ກົດເລືອກໂຕະທີ່ທ່ານນັ່ງເພື່ອສັ່ງອາຫານ';
+      }
       const container = document.getElementById('tablesContainer');
       const modalTitle = document.getElementById('tableModalTitle');
       if (modalTitle) modalTitle.textContent = `ເລືອກໂຕະນັ່ງ (ທັງໝົດ ${TABLES.length} ໂຕະ)`;
@@ -2286,9 +2296,11 @@
                 ${hasOrder ? `
                   <div class="mt-2.5 pt-2.5 border-t ${highlight ? 'border-obsidian-950/20' : 'border-amber-500/25'} flex items-center justify-between gap-2">
                     <span class="text-[10px] font-semibold ${highlight ? 'text-obsidian-950/80' : 'text-amber-200/90'}">ຍອດ: ${formatLAK(currentTotal)}</span>
-                    ${combineMode
-                      ? `<span class="text-[10px] font-bold ${highlight ? 'text-obsidian-950' : 'text-amber-200'}">${isCombined ? '✓ ເລືອກແລ້ວ' : 'ກົດເພື່ອເລືອກ'}</span>`
-                      : `<button onclick="event.stopPropagation(); askCloseTable(${t.id})" class="px-2 py-1 rounded-lg ${isSelected ? 'bg-obsidian-950/20 hover:bg-obsidian-950/30 text-obsidian-950' : 'bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-200'} text-[10px] font-bold transition">ປິດບິນ</button>`}
+                    ${adminAuthed
+                      ? (combineMode
+                        ? `<span class="text-[10px] font-bold ${highlight ? 'text-obsidian-950' : 'text-amber-200'}">${isCombined ? '✓ ເລືອກແລ້ວ' : 'ກົດເພື່ອເລືອກ'}</span>`
+                        : `<button onclick="event.stopPropagation(); askCloseTable(${t.id})" class="px-2 py-1 rounded-lg ${isSelected ? 'bg-obsidian-950/20 hover:bg-obsidian-950/30 text-obsidian-950' : 'bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-200'} text-[10px] font-bold transition">ປິດບິນ</button>`)
+                      : ''}
                   </div>` : (info.closeTime && info.closeTime !== '-' ? `
                   <div class="mt-2.5 pt-2.5 border-t ${isSelected ? 'border-obsidian-950/20' : 'border-stone-700/60'} text-[10px] ${isSelected ? 'text-obsidian-950/70' : 'text-stone-500'}">
                     🕒 ປິດລ່າສຸດ: ${escapeHtml(info.closeTime)}
@@ -2306,6 +2318,8 @@
     function updateCombineToggleButton() {
       const btn = document.getElementById('combineToggleBtn');
       if (!btn) return;
+      btn.classList.toggle('hidden', !adminAuthed);
+      if (!adminAuthed) return;
       if (combineMode) {
         btn.className = 'px-3 py-2 rounded-xl bg-gold-500 text-obsidian-950 border border-gold-400 text-xs font-bold transition';
         btn.textContent = '✕ ອອກຈາກລວມບິນ';
@@ -2318,8 +2332,8 @@
     function updateCombineFooter() {
       const footer = document.getElementById('combineFooter');
       if (!footer) return;
-      footer.classList.toggle('hidden', !combineMode);
-      if (!combineMode) return;
+      footer.classList.toggle('hidden', !adminAuthed || !combineMode);
+      if (!adminAuthed || !combineMode) return;
 
       let total = 0;
       combineSelection.forEach(name => {
@@ -2333,6 +2347,11 @@
     }
 
     function toggleCombineMode() {
+      if (!adminAuthed) {
+        showToast('🔒 ສະເພາະ Admin ເທົ່ານັ້ນ');
+        requestAdminAccess('tables');
+        return;
+      }
       combineMode = !combineMode;
       if (!combineMode) combineSelection.clear();
       renderTablesModal();
@@ -2347,6 +2366,11 @@
     }
 
     function openCombinedPayment() {
+      if (!adminAuthed) {
+        showToast('🔒 ສະເພາະ Admin ເທົ່ານັ້ນ');
+        requestAdminAccess('tables');
+        return;
+      }
       if (combineSelection.size === 0) {
         showToast('⚠️ ກະລຸນາເລືອກຢ່າງໜ້ອຍ 1 ໂຕະກ່ອນ');
         return;
@@ -3716,6 +3740,8 @@
         openKitchenModal();
       } else if (action === 'reports') {
         openReports();
+      } else if (action === 'tables') {
+        openTableModal();
       } else if (action === 'history') {
         openSettingsModal('history');
       } else {
@@ -3751,7 +3777,13 @@
 
     function logoutAdmin() {
       adminAuthed = false;
+      combineMode = false;
+      combineSelection.clear();
       closeModal('settingsModal');
+      closeModal('closeTableModal');
+      closeModal('onepayQrModal');
+      const tableModalEl = document.getElementById('tableModal');
+      if (tableModalEl && !tableModalEl.classList.contains('hidden')) renderTablesModal();
       if (typeof renderStockAlerts === 'function') renderStockAlerts();
       showToast('ອອກຈາກລະບົບແລ້ວ');
     }
@@ -3764,6 +3796,8 @@
       if (username === ADMIN_CREDENTIALS.username && password === ADMIN_CREDENTIALS.password) {
         adminAuthed = true;
         closeModal('adminLoginModal');
+        const tableModalEl = document.getElementById('tableModal');
+        if (tableModalEl && !tableModalEl.classList.contains('hidden')) renderTablesModal();
         if (typeof renderStockAlerts === 'function') renderStockAlerts();
         showToast('ເຂົ້າສູ່ລະບົບສຳເລັດ');
         openAdminTarget(pendingAdminAction);
@@ -4707,12 +4741,22 @@
     /* ---- ຊຳລະເງິນ / ປິດບິນ / ລວມບິນ ---- */
 
     function askCloseTable(tableId) {
+      if (!adminAuthed) {
+        showToast('🔒 ສະເພາະ Admin ເທົ່ານັ້ນທີ່ສາມາດປິດບິນໄດ້');
+        requestAdminAccess('tables');
+        return;
+      }
       const table = TABLES.find(t => t.id === tableId);
       if (!table) return;
       openPaymentModalForTables([table.name]);
     }
 
     function openPaymentModalForTables(tableNames) {
+      if (!adminAuthed) {
+        showToast('🔒 ສະເພາະ Admin ເທົ່ານັ້ນ');
+        requestAdminAccess('tables');
+        return;
+      }
       paymentTableNames = (tableNames || []).filter(Boolean);
       if (!paymentTableNames.length) return;
 
@@ -5337,6 +5381,10 @@
     }
 
     async function confirmPayment() {
+      if (!adminAuthed) {
+        showToast('🔒 ສະເພາະ Admin ເທົ່ານັ້ນທີ່ສາມາດຢືນຢັນຊຳລະເງິນໄດ້');
+        return;
+      }
       if (paymentSubmitting || !paymentBill) return;
 
       const selected = getSelectedPaymentOrders();
